@@ -187,6 +187,7 @@ function renderHero(slug, p) {
     </div>`;
   countUp(el);
   Promise.all([loadMU(), loadCounters()]).then(() => renderHeroExtras(h, p));
+  exSide = 0;
   loadMatches().then(() => renderMatches(h, p));
 }
 
@@ -207,7 +208,7 @@ function renderMatches(h, p) {
   if (!el) return;
   const ex = MATCHES?.heroes?.[h.id]?.[p];
   if (!ex || (!ex[0].length && !ex[1].length)) {
-    el.innerHTML = `<h2>Example matches</h2><p class="note">No recent Legend+ games with ${esc(h.name)} as ${esc(POS[p - 1].name.toLowerCase())} in today's sample. Check another role.</p>`;
+    el.innerHTML = `<h2>Example matches</h2><p class="note">No recent high-rank games with ${esc(h.name)} as ${esc(POS[p - 1].name.toLowerCase())} in today's sample. Check another role.</p>`;
     return;
   }
   if (!ex[exSide].length) exSide = 1 - exSide;
@@ -232,7 +233,7 @@ function renderMatches(h, p) {
         <p class="links">Full match: <a href="https://stratz.com/matches/${id}" target="_blank" rel="noopener">STRATZ</a> · <a href="https://www.opendota.com/matches/${id}" target="_blank" rel="noopener">OpenDota</a> · <a href="https://www.dotabuff.com/matches/${id}" target="_blank" rel="noopener">Dotabuff</a></p></div>
     </details>`;
   };
-  el.innerHTML = `<div class="exhead"><div><h2>Example matches</h2><p class="note">Recent Legend+ ranked games with ${esc(h.name)} as ${esc(POS[p - 1].name.toLowerCase())}. Click a game for the full scoreboard.</p></div>
+  el.innerHTML = `<div class="exhead"><div><h2>Example matches</h2><p class="note">Recent high-rank games with ${esc(h.name)} as ${esc(POS[p - 1].name.toLowerCase())}. Click a game for the full scoreboard.</p></div>
     <div class="seg" role="radiogroup" aria-label="Show"><button type="button" role="radio" data-ex="0" aria-checked="${exSide === 0}">Wins (${ex[0].length})</button><button type="button" role="radio" data-ex="1" aria-checked="${exSide === 1}">Losses (${ex[1].length})</button></div></div>
     <div class="mlistx">${ex[exSide].map(card).join("") || `<p class="note">No ${exSide ? "losses" : "wins"} in today's sample.</p>`}</div>`;
   el.querySelector(".seg").onclick = (e) => { const t = e.target.closest("[data-ex]"); if (t) { exSide = Number(t.dataset.ex); renderMatches(h, p); } };
