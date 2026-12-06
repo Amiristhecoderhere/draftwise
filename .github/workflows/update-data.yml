@@ -18,6 +18,8 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/build-data.mjs
+        env:
+          STRATZ_TOKEN: ${{ secrets.STRATZ_TOKEN }}
       - run: node scripts/build-matchups.mjs
       - name: Commit new data
         run: |

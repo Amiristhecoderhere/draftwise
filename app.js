@@ -2,110 +2,298 @@
 const API = "https://api.opendota.com/api";
 const CDN = "https://cdn.cloudflare.steamstatic.com";
 const STEAM64_BASE = 76561197960265728n;
-const MIN_PICK_RATE = 0.004; // hide heroes in under 0.4% of matches
+const MIN_GAMES = 150; // hide hero-role combos with fewer games in the chosen bracket
+const ICON = {
+  1: '<path d="M14.5 3.5 20.5 3.5 20.5 9.5 9 21 3 15z"/><path d="m6 12 6 6"/>',
+  2: '<path d="M12 3 21 12 12 21 3 12z"/><circle cx="12" cy="12" r="2.5"/>',
+  3: '<path d="M12 3 20 6v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+  4: '<path d="M13 3 5 13h6l-1 8 8-10h-6z"/>',
+  5: '<path d="M12 21s-8-4.5-8-11a5 5 0 0 1 8-4 5 5 0 0 1 8 4c0 6.5-8 11-8 11z"/>',
+};
 const POS = [
-  { n: 1, name: "Carry", sub: "Pos 1 · safe lane" },
-  { n: 2, name: "Mid", sub: "Pos 2 · mid lane" },
-  { n: 3, name: "Offlane", sub: "Pos 3 · off lane" },
-  { n: 4, name: "Soft support", sub: "Pos 4 · roamer" },
-  { n: 5, name: "Hard support", sub: "Pos 5 · safe lane" },
+  { n: 1, name: "Carry", sub: "Safe lane core" },
+  { n: 2, name: "Mid", sub: "Mid lane core" },
+  { n: 3, name: "Offlane", sub: "Off lane core" },
+  { n: 4, name: "Soft support", sub: "Roaming support" },
+  { n: 5, name: "Hard support", sub: "Safe lane support" },
 ];
 const RANKS = ["Herald", "Guardian", "Crusader", "Archon", "Legend", "Ancient", "Divine", "Immortal"];
-const PHASES = [
-  { key: "start", title: "Starting items", min: 0, n: 6 },
-  { key: "early", title: "Early game", min: 250, n: 6 },
-  { key: "mid", title: "Core items", min: 900, n: 6 },
-  { key: "late", title: "Late game", min: 1500, n: 6 },
-];
+const posIcon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
+const chev = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
 
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pct = (x, d = 1) => (x * 100).toFixed(d) + "%";
+const fmtN = (n) => n >= 10000 ? Math.round(n / 1000) + "k" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n);
+const img = (path) => (path ? CDN + String(path).replace(/\?$/, "") : "");
+const slugOf = (name) => name.toLowerCase().replace(/'/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const heroUrl = (h, p) => `#hero-${h.slug}${p ? "-pos" + p : ""}`;
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const store = {
-  get(k, d) { try { return JSON.parse(localStorage.getItem("dw_" + k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("dw_" + k, JSON.stringify(v)); } catch {} },
+  get(k, d) { try { return JSON.parse(localStorage.getItem("dw2_" + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("dw2_" + k, JSON.stringify(v)); } catch {} },
 };
 
-let META = null;
-let byId = {};
-let totals = []; // matches per bracket
-const state = { pos: store.get("pos", 1), rank: store.get("rank", 5), q: "" };
+let META = null, byId = {}, bySlug = {}, posTotals = {}, BR = [];
+const state = { pos: store.get("pos", 1), br: store.get("br", 2), q: "" };
 
-/* ---------- meta helpers ---------- */
-function heroIn(h, b) {
-  const [pick, win] = h.br[b - 1];
-  return { pick, win, wr: pick ? win / pick : 0, pr: totals[b - 1] ? pick / totals[b - 1] : 0 };
+/* ---------- data helpers ---------- */
+function ps(h, p, b = state.br) {
+  const s = h.p[p];
+  if (!s) return null;
+  const [m, w] = b === 4 ? s.all : s.br[b];
+  const tot = posTotals[p]?.[b] || 1;
+  return { m, w, wr: m ? w / m : 0, pr: m / (tot / 2) };
 }
-function metaList(pos, b) {
-  return META.heroes
-    .filter((h) => h.pos.includes(pos))
-    .map((h) => ({ h, ...heroIn(h, b) }))
-    .filter((x) => x.pr >= MIN_PICK_RATE)
-    .sort((a, b2) => b2.wr - a.wr);
+const mainPos = (h) => h.pos.slice().sort((a, b) => h.p[b].all[0] - h.p[a].all[0])[0];
+function metaList(p, b = state.br) {
+  return META.heroes.filter((h) => h.p[p]).map((h) => ({ h, ...ps(h, p, b) }))
+    .filter((x) => x.m >= MIN_GAMES).sort((a, c) => c.wr - a.wr);
 }
-const img = (path) => (path ? CDN + path.replace(/\?$/, "") : "");
+const brLabel = (b) => (b === 4 ? "all ranks" : BR[b]);
+function spark(trend) {
+  const pts = (trend || []).filter(([pk]) => pk > 0).map(([pk, w]) => w / pk);
+  if (pts.length < 2) return "";
+  const lo = Math.min(...pts) - 0.004, hi = Math.max(...pts) + 0.004, W = 92, H = 32;
+  const xy = pts.map((v, i) => [(i / (pts.length - 1)) * (W - 4) + 2, H - 3 - ((v - lo) / (hi - lo)) * (H - 6)]);
+  const d = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
+  const col = pts.at(-1) >= pts[0] ? "var(--win)" : "var(--loss)";
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="7-day win rate trend"><path class="area" d="${d}L${W - 2} ${H}L2 ${H}Z" fill="${col}"/><path d="${d}" stroke="${col}"/></svg>`;
+}
+function animateBars(root) {
+  requestAnimationFrame(() => requestAnimationFrame(() => root.querySelectorAll(".bar i[data-w]").forEach((i) => (i.style.width = i.dataset.w + "%"))));
+}
+function countUp(root) {
+  root.querySelectorAll("[data-count]").forEach((el) => {
+    const end = Number(el.dataset.count), dec = Number(el.dataset.dec || 0), suf = el.dataset.suf || "";
+    if (reduced) { el.textContent = (dec ? end.toFixed(dec) : fmtN(end)) + suf; return; }
+    const t0 = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / 700), v = end * (1 - (1 - k) ** 3);
+      el.textContent = (dec ? v.toFixed(dec) : fmtN(Math.round(v))) + suf;
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+const itemTip = (it, extra = "") => esc(`${it.name}|${it.cost ? it.cost + " gold" : ""}|${extra}`);
+function itemIcon(id, { qty, pctV, min } = {}) {
+  const it = META.items[id];
+  if (!it) return "";
+  const extra = [pctV != null ? `bought in ${pctV}% of games` : "", min != null ? `average ${min} min` : ""].filter(Boolean).join(" · ");
+  return `<span class="it" data-tip="${itemTip(it, extra)}">${min != null ? `<span class="min">${min}'</span>` : ""}<img src="${esc(img(it.img))}" alt="${esc(it.name)}" loading="lazy">${qty > 1 ? `<span class="qty">×${qty}</span>` : ""}${pctV != null ? `<span class="pct">${pctV}%</span>` : ""}</span>`;
+}
 
 /* ---------- meta view ---------- */
-function renderTabs() {
-  $("#posTabs").innerHTML = POS.map((p) =>
-    `<button class="tab" role="tab" data-pos="${p.n}" aria-selected="${p.n === state.pos}">${esc(p.name)}<small>${esc(p.sub)}</small></button>`
-  ).join("");
+function renderPosTabs(el, sel, attr) {
+  el.innerHTML = POS.map((p) => `<button class="pos" role="tab" ${attr}="${p.n}" aria-selected="${p.n === sel}">${posIcon(p.n)}<span><b>${esc(p.name)}</b><small>${esc(p.sub)}</small></span></button>`).join("");
+}
+function renderBr() {
+  $("#brSeg").innerHTML = [...BR, "All ranks"].map((l, i) => `<button type="button" role="radio" data-br="${i}" aria-checked="${i === state.br}">${esc(l)}</button>`).join("");
 }
 function renderMeta() {
   if (!META) return;
-  const p = POS[state.pos - 1];
-  $("#listTitle").textContent = `${p.name} · ${RANKS[state.rank - 1]}`;
+  renderPosTabs($("#posTabs"), state.pos, "data-pos");
+  renderBr();
+  const list = metaList(state.pos);
   const q = state.q.trim().toLowerCase();
-  const list = metaList(state.pos, state.rank);
-  const shown = list.map((x, i) => ({ ...x, rank: i + 1 })).filter((x) => !q || x.h.name.toLowerCase().includes(q));
-  $("#heroList").innerHTML = shown.length
-    ? shown.map(({ h, wr, pr, pick, rank }) => {
-        const w = Math.max(0, Math.min(1, (wr - 0.4) / 0.2)); // bar spans 40%–60%
-        return `<li><button class="row" data-hero="${h.id}">
-          <span class="rk">${rank}</span>
-          <img class="portrait" src="${esc(img(h.img))}" alt="" loading="lazy">
-          <span class="hname">${esc(h.name)}<small>${esc(h.roles.slice(0, 3).join(" · "))}</small></span>
-          <span class="metric"><span>Win rate (bar: 40% to 60%)</span><span class="bar ${wr < 0.5 ? "lo" : ""}"><i style="width:${(w * 100).toFixed(1)}%"></i></span></span>
-          <span class="wr">${pct(wr)}<small>picked ${pct(pr)}</small></span>
-        </button></li>`;
-      }).join("")
-    : `<li class="empty">No heroes match "${esc(state.q)}" in this position.</li>`;
+  const ranked = list.map((x, i) => ({ ...x, rank: i + 1 }));
+  const shown = q ? ranked.filter((x) => x.h.name.toLowerCase().includes(q)) : ranked;
+  const top = q ? [] : shown.slice(0, 3);
+  const rest = q ? shown : shown.slice(3);
+  $("#podium").innerHTML = top.map((x, i) => `<a class="card3" href="${heroUrl(x.h, state.pos)}" style="--i:${i}">
+      <img src="${esc(img(x.h.img))}" alt=""><span class="rank">${x.rank}</span>
+      <div class="body"><h3>${esc(x.h.name)}</h3><div class="meta"><span>${fmtN(x.m)} games · picked ${pct(x.pr)}</span><span class="wr">${pct(x.wr)}</span></div></div></a>`).join("");
+  $("#heroList").innerHTML = rest.length ? rest.map((x, i) => {
+    const w = Math.max(0, Math.min(1, (x.wr - 0.4) / 0.2));
+    return `<li><a class="row" href="${heroUrl(x.h, state.pos)}" style="--i:${i}">
+      <span class="rk">${x.rank}</span>
+      <img class="portrait" src="${esc(img(x.h.img))}" alt="" loading="lazy">
+      <span class="hname"><b>${esc(x.h.name)}</b><small><span class="attr ${esc(x.h.attr)}"></span>${esc(x.h.roles.slice(0, 2).join(" · "))}</small></span>
+      <span class="barwrap"><span>Win rate, 40–60% scale</span><span class="bar ${x.wr < 0.5 ? "lo" : ""}"><i data-w="${(w * 100).toFixed(1)}"></i></span></span>
+      ${spark(x.h.trend)}
+      <span class="num"><b class="${x.wr >= 0.5 ? "up" : "down"}">${pct(x.wr)}</b><small>${fmtN(x.m)} games</small></span>
+      ${chev}</a></li>`;
+  }).join("") : (top.length ? "" : `<li class="empty">No ${esc(POS[state.pos - 1].name.toLowerCase())} heroes match "${esc(state.q)}".</li>`);
+  $("#metaNote").textContent = `Win rates for heroes played as ${POS[state.pos - 1].name.toLowerCase()} at ${brLabel(state.br)} in the last week. Heroes with fewer than ${MIN_GAMES} games are hidden. The sparkline is the hero's 7-day win rate across all roles.`;
+  animateBars($("#heroList"));
 }
 
-/* ---------- hero sheet ---------- */
-function openHero(id, note = "") {
-  const h = byId[id];
-  if (!h) return;
-  const b = state.rank;
-  const s = heroIn(h, b);
+/* ---------- hero page ---------- */
+function renderHero(slug, p) {
+  const h = bySlug[slug];
+  const el = $("#view-hero");
+  if (!h) { el.innerHTML = `<div class="wrap prose"><h1>Hero not found</h1><p><a href="#meta">Back to the meta</a></p></div>`; return; }
+  if (!h.pos.includes(p)) p = mainPos(h);
+  const s = h.p[p], st = ps(h, p);
+  const share = s.all[0] / (h.games || 1);
   const [pp, pw, pb] = h.pro;
-  const seen = new Set();
-  const phases = PHASES.map((ph) => {
-    const list = (h.items[ph.key] || [])
-      .map(([iid, c]) => ({ it: META.items[iid], c, iid }))
-      .filter((x) => x.it && x.it.cost >= ph.min && !/recipe/i.test(x.it.name) && !seen.has(x.iid) && (ph.min < 900 || x.it.fin !== 0))
-      .slice(0, ph.n);
-    if (ph.key !== "start") list.forEach((x) => seen.add(x.iid));
-    const max = list[0]?.c || 1;
-    return list.length ? `<div class="phase"><h3>${ph.title}</h3><div class="items">${list.map((x) =>
-      `<div class="item"><img src="${esc(img(x.it.img))}" alt="" loading="lazy"><span>${esc(x.it.name)}</span><span class="pop" title="Popularity"><i style="width:${((x.c / max) * 100).toFixed(0)}%"></i></span></div>`
-    ).join("")}</div></div>` : "";
+  document.title = `${h.name} ${POS[p - 1].name} build · Draftwise`;
+
+  const phases = [["Early game", 0, 12], ["Core", 12, 30], ["Late game", 30, 999]].map(([title, a, b]) => {
+    const list = s.items.filter(([, , t]) => t >= a && t < b).sort((x, y) => y[1] - x[1]).slice(0, 6).sort((x, y) => x[2] - y[2]);
+    return `<div class="phase"><h3>${title}<span>${b < 999 ? `${a}–${b} min` : `${a}+ min`}</span></h3><div class="icons">${list.map(([id, pc, t]) => itemIcon(id, { pctV: pc, min: t })).join("") || '<span class="note">No common items</span>'}</div></div>`;
   }).join("");
-  $("#sheetBody").innerHTML = `
-    <div class="sheet-hero"><img src="${esc(img(h.img))}" alt=""><div><h2>${esc(h.name)}</h2>
-    <div class="chips">${h.pos.map((n) => `<span class="chip">Pos ${n} ${esc(POS[n - 1].name)}</span>`).join("")}</div></div></div>
-    ${note ? `<p>${note}</p>` : ""}
-    <div class="stats">
-      <div class="stat"><b>${pct(s.wr)}</b><span>win rate, ${RANKS[b - 1]}</span></div>
-      <div class="stat"><b>${pct(s.pr)}</b><span>pick rate, ${RANKS[b - 1]}</span></div>
-      <div class="stat"><b>${pp >= 10 ? pct(pw / pp, 0) : "–"}</b><span>${pp >= 10 ? `pro win rate (${pp} games)` : `pro games: ${pp} picks, ${pb} bans`}</span></div>
+
+  const ab = (id) => META.abilities[id] || { name: "Unknown", img: null };
+  let skills;
+  if (s.skills) {
+    const ult = s.skills[5];
+    const rows = [...s.prio.filter((a) => a !== ult), ult].filter(Boolean);
+    const head = `<span></span>${Array.from({ length: 18 }, (_, i) => `<span class="lv">${i + 1}</span>`).join("")}`;
+    const body = rows.map((a) => `<span class="ab">${ab(a).img ? `<img src="${esc(img(ab(a).img))}" alt="">` : ""}${esc(ab(a).name)}</span>${s.skills.map((x, i) => `<span class="c${x === a ? " on" : ""}" style="--i:${i}">${x === a ? i + 1 : ""}</span>`).join("")}`).join("")
+      + `<span class="ab">Talent</span>${s.skills.map((x) => `<span class="c${x === -1 ? " tal" : ""}" ${x === -1 ? 'title="Talent"' : ""}></span>`).join("")}`;
+    skills = `<div class="skills"><div class="sgrid">${head}${body}</div></div>
+      <p class="prio">Max order: ${s.prio.filter((a) => a !== ult).map((a) => `${ab(a).img ? `<img src="${esc(img(ab(a).img))}" alt="">` : ""} ${esc(ab(a).name)}`).join(" <span>›</span> ")}</p>`;
+  } else {
+    skills = `<p class="note">This hero doesn't follow a standard skill order. Most players level abilities in this priority:</p><p class="prio">${s.prio.map((a) => `${ab(a).img ? `<img src="${esc(img(ab(a).img))}" alt="">` : ""} ${esc(ab(a).name)}`).join(" <span>›</span> ")}</p>`;
+  }
+  const talents = s.talents.map((t, i) => t ? { t, lv: [10, 15, 20, 25][i] } : null).filter(Boolean).reverse().map(({ t: [a, b, pa], lv }) =>
+    { const known = pa > 0 && pa < 100; // 0 or 100 means one talent is missing from the data
+      return `<div class="trow"><div class="tal${known && pa >= 50 ? " chosen" : ""}">${esc(ab(a).name)}${known ? `<small>${pa}%</small>` : ""}</div><span class="lvl">${lv}</span><div class="tal r${known && pa < 50 ? " chosen" : ""}">${esc(ab(b).name)}${known ? `<small>${100 - pa}%</small>` : ""}</div></div>`; }).join("");
+
+  el.innerHTML = `
+    <div class="banner"><div class="bg" style="background-image:url('${esc(img(h.img))}')"></div>
+      <div class="wrap">
+        <img class="art" src="${esc(img(h.img))}" alt="">
+        <div>
+          <a class="back" href="#meta">← Back to meta</a>
+          <h1>${esc(h.name)}</h1>
+          <div class="chips"><span class="chip"><span class="attr ${esc(h.attr)}"></span>${esc({ str: "Strength", agi: "Agility", int: "Intelligence", all: "Universal" }[h.attr] || h.attr)}</span><span class="chip">${esc(h.attack)}</span>${h.roles.map((r) => `<span class="chip">${esc(r)}</span>`).join("")}</div>
+          <div class="roletabs" role="tablist" aria-label="Role">${h.pos.map((q) => { const x = ps(h, q); return `<a class="roletab" role="tab" href="${heroUrl(h, q)}" aria-selected="${q === p}"><b>${esc(POS[q - 1].name)}</b><small>${pct(h.p[q].all[0] / (h.games || 1), 0)} of games · ${x && x.m ? pct(x.wr) : "–"} win</small></a>`; }).join("")}</div>
+        </div>
+      </div>
     </div>
-    ${phases || "<p>No item data yet for this hero.</p>"}
-    <p class="note">Bars show how often each item is bought compared with the most popular item in that phase.</p>`;
-  $("#sheet").hidden = false;
-  $("#sheetClose").focus();
+    <div class="wrap">
+      <div class="tiles">
+        <div class="tile"><b class="${st.wr >= 0.5 ? "up" : "down"}" data-count="${(st.wr * 100).toFixed(2)}" data-dec="1" data-suf="%">0%</b><span>win rate as ${esc(POS[p - 1].name.toLowerCase())}, ${esc(brLabel(state.br))}</span></div>
+        <div class="tile"><b data-count="${st.m}">0</b><span>games this week in this role</span></div>
+        <div class="tile"><b data-count="${(share * 100).toFixed(1)}" data-dec="0" data-suf="%">0%</b><span>of ${esc(h.name)}'s games are in this role</span></div>
+        <div class="tile"><b>${pp >= 10 ? pct(pw / pp, 0) : "–"}</b><span>${pp >= 10 ? `pro win rate · ${pp} picks, ${pb} bans` : `pro games: ${pp} picks, ${pb} bans`}</span></div>
+      </div>
+      <div class="hgrid">
+        <div>
+          <section class="panel"><h2>Item build</h2><p class="note">Finished items most bought as ${esc(POS[p - 1].name.toLowerCase())}, with the average minute they're completed. Hover an item for details.</p><div class="timeline">${phases}</div></section>
+          <section class="panel"><h2>Starting items</h2><p class="note">Bought by at least 30% of players in this role.</p><div class="icons">${s.start.map(([id, q, pc]) => itemIcon(id, { qty: q, pctV: pc })).join("") || '<span class="note">No data</span>'}</div></section>
+          <section class="panel"><h2>Skill build</h2><p class="note">The usual order for ${esc(POS[p - 1].name.toLowerCase())}, levels 1–18.</p>${skills}</section>
+        </div>
+        <div>
+          <section class="panel"><h2>Talents</h2><p class="note">Share of ${esc(POS[p - 1].name.toLowerCase())} players taking each side.</p><div class="talents">${talents || '<span class="note">No data</span>'}</div></section>
+          <section class="panel" id="heroMU"><h2>Matchups</h2><p class="loading">Loading matchups…</p></section>
+          <section class="panel" id="heroCounter"></section>
+        </div>
+      </div>
+    </div>`;
+  countUp(el);
+  Promise.all([loadMU(), loadCounters()]).then(() => renderHeroExtras(h, p));
 }
-function closeSheet() { $("#sheet").hidden = true; }
+function renderHeroExtras(h, p) {
+  const mu = $("#heroMU"), ct = $("#heroCounter");
+  if (!mu || !MU) return;
+  const rows = META.heroes.filter((o) => o.id !== h.id).map((o) => ({ o, v: edge(h.id, o.id) }));
+  rows.sort((a, b) => b.v - a.v);
+  const li = ({ o, v }) => `<li><a href="${heroUrl(o)}"><img src="${esc(img(o.img))}" alt="" loading="lazy"><span><b>${esc(o.name)}</b></span><span class="v ${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}</span></a></li>`;
+  mu.innerHTML = `<h2>Matchups</h2><p class="note">Win rate edge in percentage points, from ${MU.matches.toLocaleString()} ranked games.</p>
+    <div class="cols2"><div><h3 class="up">Good against</h3><ul class="mlist">${rows.slice(0, 5).map(li).join("")}</ul></div>
+    <div><h3 class="down">Struggles against</h3><ul class="mlist">${rows.slice(-5).reverse().map(li).join("")}</ul></div></div>
+    <div class="cta"><button class="btn ghost" type="button" data-counter="${h.id}">Counter ${esc(h.name)} in the draft helper</button></div>`;
+  const threats = (COUNTERS || []).filter((t) => t.heroes.includes(h.name));
+  ct.hidden = !threats.length;
+  ct.innerHTML = threats.length ? `<h2>Playing against ${esc(h.name)}?</h2><p class="note">Standard counter items, for cores and supports.</p><ul class="threats">${threats.map((t) => {
+    const names = [...new Set([...t.core, ...t.sup])].slice(0, 4);
+    const ids = names.map((n) => Object.keys(META.items).find((k) => META.items[k].name === n)).filter(Boolean);
+    return `<li class="threat"><div class="icons">${ids.map((id) => itemIcon(id)).join("")}</div><div><b>${esc(t.label)}</b><small>${esc(t.why)}</small></div></li>`;
+  }).join("")}</ul>` : "";
+}
+
+/* ---------- matchups + counters ---------- */
+let MU = null, muIx = {}, muBase = [], muLoading = null, COUNTERS = null, ctLoading = null;
+function loadMU() {
+  if (muLoading) return muLoading;
+  muLoading = fetch("data/matchups.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => {
+    MU = d;
+    d.ids.forEach((id, i) => (muIx[id] = i));
+    muBase = d.g.map((row, i) => { const g = row.reduce((a, b) => a + b, 0); return g ? d.w[i].reduce((a, b) => a + b, 0) / g : 0.5; });
+    $("#muStamp").textContent = `Matchups from ${d.matches.toLocaleString()} ranked games · updated ${new Date(d.generated).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
+  }).catch(() => { muLoading = null; $("#muStamp").textContent = "Couldn't load matchup data. Refresh to try again."; });
+  return muLoading;
+}
+function loadCounters() {
+  ctLoading ||= fetch("data/counters.json").then((r) => r.json()).then((d) => { COUNTERS = d.threats; }).catch(() => { ctLoading = null; });
+  return ctLoading;
+}
+function edge(a, b) {
+  const i = muIx[a], j = muIx[b];
+  if (i === undefined || j === undefined) return 0;
+  const g = MU.g[i][j];
+  if (!g) return 0;
+  return (MU.w[i][j] / g - (muBase[i] - muBase[j] + 0.5)) * (g / (g + 300));
+}
+
+/* ---------- draft helper ---------- */
+const draft = { pos: state.pos, enemy: [], ally: [], side: "enemy", q: "" };
+function renderSlots() {
+  const slot = (id, side) => {
+    const h = id && byId[id];
+    return h ? `<button class="slot filled" data-remove="${side}:${h.id}" aria-label="Remove ${esc(h.name)}"><img src="${esc(img(h.img))}" alt=""><span>${esc(h.name)}</span></button>` : `<div class="slot" aria-hidden="true"></div>`;
+  };
+  $("#enemySlots").innerHTML = [0, 1, 2, 3, 4].map((i) => slot(draft.enemy[i], "enemy")).join("");
+  $("#allySlots").innerHTML = [0, 1, 2, 3].map((i) => slot(draft.ally[i], "ally")).join("") + `<div class="slot me" title="You"></div>`;
+}
+function renderPicker() {
+  const q = draft.q.trim().toLowerCase();
+  const taken = new Set([...draft.enemy, ...draft.ally]);
+  const list = META.heroes.filter((h) => !q || h.name.toLowerCase().includes(q) || (h.name.match(/\b\w/g) || []).join("").toLowerCase() === q);
+  $("#pickGrid").innerHTML = list.length ? list.map((h) => `<button class="pick${taken.has(h.id) ? " taken" : ""}" data-pick="${h.id}"${taken.has(h.id) ? ' aria-disabled="true"' : ""}><img src="${esc(img(h.img))}" alt="" loading="lazy">${esc(h.name)}</button>`).join("")
+    : `<p class="empty" style="grid-column:1/-1">No hero called "${esc(draft.q)}".</p>`;
+}
+function renderDraft() {
+  if (!META) return;
+  renderPosTabs($("#draftPos"), draft.pos, "data-dpos");
+  renderSlots();
+  renderPicker();
+  const out = $("#draftOut");
+  if (!MU) { out.innerHTML = `<div class="skeleton"></div>`; return; }
+  const p = POS[draft.pos - 1];
+  const taken = new Set([...draft.enemy, ...draft.ally]);
+  const cands = metaList(draft.pos).filter((x) => !taken.has(x.h.id)).map((x) => {
+    const edges = draft.enemy.map((e) => ({ e, v: edge(x.h.id, e) }));
+    const total = edges.reduce((s, y) => s + y.v, 0);
+    return { ...x, edges, total, score: x.wr + total };
+  }).sort((a, c) => c.score - a.score);
+  const row = (x) => {
+    const chips = x.edges.slice().sort((a, c) => Math.abs(c.v) - Math.abs(a.v)).map(({ e, v }) => `<span class="edge ${v >= 0.005 ? "good" : v <= -0.005 ? "bad" : ""}">${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)} vs ${esc(byId[e].name)}</span>`).join("");
+    return `<li><a href="${heroUrl(x.h, draft.pos)}"><img src="${esc(img(x.h.img))}" alt="" loading="lazy"><span><b>${esc(x.h.name)}</b>${chips ? `<span class="edges">${chips}</span>` : `<small>${esc(x.h.roles.slice(0, 3).join(" · "))}</small>`}</span><span class="v ${x.score >= 0.5 ? "up" : "down"}">${pct(x.score)}</span></a></li>`;
+  };
+  const worst = draft.enemy.length ? cands.slice().sort((a, c) => a.total - c.total).slice(0, 3) : [];
+  out.innerHTML = `<h2>Best ${esc(p.name.toLowerCase())} picks</h2>
+    <p class="note">${draft.enemy.length ? `Against ${draft.enemy.map((e) => esc(byId[e].name)).join(", ")} at ${esc(brLabel(state.br))}. Score = role win rate + matchup edge against each enemy. Use it to compare heroes, not as an exact prediction.` : `Add enemy heroes to see counter-picks. Until then, these are the strongest ${esc(p.name.toLowerCase())} heroes at ${esc(brLabel(state.br))}.`}</p>
+    <ul class="mlist">${cands.slice(0, 8).map(row).join("") || `<li class="empty">No heroes left for this role.</li>`}</ul>
+    ${worst.length ? `<h3>Avoid</h3><ul class="mlist">${worst.map(row).join("")}</ul>` : ""}
+    ${counterItems()}`;
+}
+function counterItems() {
+  if (!COUNTERS || !draft.enemy.length) return "";
+  const role = draft.pos <= 2 ? "core" : draft.pos === 3 ? "off" : "sup";
+  const idByName = {};
+  for (const [id, it] of Object.entries(META.items)) idByName[it.name] = id;
+  const hits = COUNTERS.map((t) => ({ t, foes: draft.enemy.map((e) => byId[e]).filter((h) => t.heroes.includes(h.name)) }))
+    .filter((x) => x.foes.length && x.t[role].length).sort((a, b) => b.foes.length - a.foes.length).slice(0, 5);
+  if (!hits.length) return `<h3>Items for this matchup</h3><p class="note">Nothing in their lineup needs a special item yet. Stick to the standard build.</p>`;
+  return `<h3>Items for this matchup</h3><ul class="threats">${hits.map(({ t, foes }) => `<li class="threat"><div class="icons">${t[role].slice(0, 3).map((n) => idByName[n] ? itemIcon(idByName[n]) : "").join("")}</div><div><b>${esc(t.label)}</b>: ${foes.map((h) => esc(h.name)).join(", ")}<small>${esc(t[role + "Why"] || t.why)}</small></div></li>`).join("")}</ul>`;
+}
+function addPick(id) {
+  const list = draft[draft.side], max = draft.side === "enemy" ? 5 : 4;
+  if (draft.enemy.includes(id) || draft.ally.includes(id) || list.length >= max) return;
+  list.push(id);
+  if (draft.side === "enemy" && draft.enemy.length === 5 && draft.ally.length < 4) setSide("ally");
+  draft.q = ""; $("#pickSearch").value = "";
+  renderDraft();
+}
+function setSide(side) {
+  draft.side = side;
+  document.querySelectorAll("#sideSeg button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.side === side)));
+}
 
 /* ---------- hero pool ---------- */
 function parseId(raw) {
@@ -121,300 +309,186 @@ async function api(path) {
   if (!r.ok) throw new Error(`OpenDota returned an error (${r.status}). Try again shortly.`);
   return r.json();
 }
-const adj = (win, games) => (win + 5) / (games + 10); // shrink small samples toward 50%
+const adj = (win, games) => (win + 5) / (games + 10);
 function similarity(a, b) {
   const ra = new Set(a.roles), rb = new Set(b.roles);
   const inter = [...ra].filter((r) => rb.has(r));
-  const union = new Set([...ra, ...rb]).size || 1;
-  return { score: inter.length / union + (a.attr === b.attr ? 0.3 : 0) + (a.attack === b.attack ? 0.2 : 0), shared: inter };
+  return { score: inter.length / (new Set([...ra, ...rb]).size || 1) + (a.attr === b.attr ? 0.3 : 0) + (a.attack === b.attack ? 0.2 : 0), shared: inter };
 }
 function guessPos(h, lane) {
-  const sup = h.pos.includes(4) || h.pos.includes(5);
-  const core = h.pos.some((p) => p <= 3);
+  const sup = h.pos.includes(4) || h.pos.includes(5), core = h.pos.some((p) => p <= 3);
   if (lane === 2) return 2;
   if (lane === 1) return core && (!sup || h.pos.includes(1)) ? 1 : 5;
   if (lane === 3) return core && (!sup || h.pos.includes(3)) ? 3 : 4;
-  return h.pos[0];
+  return mainPos(h);
 }
-
 async function analyse(e) {
   e.preventDefault();
-  const id = parseId($("#pid").value);
-  const out = $("#poolOut");
+  const id = parseId($("#pid").value), out = $("#poolOut");
   if (!id) { out.innerHTML = `<div class="err">That doesn't look like a Friend ID. It's a number, usually 8 to 10 digits, shown on your Dota 2 profile.</div>`; return; }
   if (!META) { out.innerHTML = `<div class="err">Meta data is still loading. Try again in a moment.</div>`; return; }
-  const days = $("#window").value;
-  const ranked = $("#rankedOnly").checked;
+  const days = $("#window").value, ranked = $("#rankedOnly").checked;
   store.set("pid", $("#pid").value.trim());
   const filt = `?date=${days}${ranked ? "&lobby_type=7" : ""}`;
-  const btn = e.submitter || $("#poolForm .btn");
+  const btn = $("#poolForm .btn");
   btn.disabled = true;
-  out.innerHTML = `<p class="loading">Fetching your matches from OpenDota…</p>`;
+  out.innerHTML = `<div class="skeleton"></div><br><div class="skeleton"></div>`;
   try {
-    const [player, heroes, matches] = await Promise.all([
-      api(`/players/${id}`),
-      api(`/players/${id}/heroes${filt}`),
-      api(`/players/${id}/matches${filt}&project=hero_id&project=lane_role`),
-    ]);
+    const [player, heroes, matches] = await Promise.all([api(`/players/${id}`), api(`/players/${id}/heroes${filt}`), api(`/players/${id}/matches${filt}&project=hero_id&project=lane_role`)]);
     renderPool(player, heroes, matches, days, ranked);
-  } catch (err) {
-    out.innerHTML = `<div class="err">${esc(err.message)}</div>`;
-  } finally { btn.disabled = false; }
+  } catch (err) { out.innerHTML = `<div class="err">${esc(err.message)}</div>`; }
+  finally { btn.disabled = false; }
 }
-
 function renderPool(player, heroes, matches, days, ranked) {
-  const out = $("#poolOut");
-  const prof = player?.profile;
+  const out = $("#poolOut"), prof = player?.profile;
   if (!prof) { out.innerHTML = `<div class="err">No player found with that ID. Check the number on your Dota 2 profile.</div>`; return; }
   const played = heroes.filter((x) => x.games > 0 && byId[x.hero_id]);
   const total = played.reduce((s, x) => s + x.games, 0);
-  if (!total) {
-    out.innerHTML = `<div class="err"><b>${esc(prof.personaname)}</b> has no public ${ranked ? "ranked " : ""}matches in this period. Turn on "Expose Public Match Data" in Dota 2 (Settings → Options → Social), play a game, then try again. You can also untick "Ranked only" or choose a longer period.</div>`;
-    return;
-  }
-  const bracket = player.rank_tier ? Math.min(8, Math.floor(player.rank_tier / 10)) : state.rank;
-  const rankLabel = player.rank_tier ? `${RANKS[bracket - 1]} ${player.rank_tier % 10 || ""}`.trim() : "Unranked (using " + RANKS[bracket - 1] + " meta)";
-
-  // positions played
+  if (!total) { out.innerHTML = `<div class="err"><b>${esc(prof.personaname)}</b> has no public ${ranked ? "ranked " : ""}matches in this period. Turn on "Expose Public Match Data" in Dota 2 (Settings → Options → Social), play a game, then try again. You can also untick "Ranked only" or pick a longer period.</div>`; return; }
+  const tier = player.rank_tier ? Math.min(8, Math.floor(player.rank_tier / 10)) : 0;
+  const b = tier ? Math.floor((tier - 1) / 2) : state.br === 4 ? 2 : state.br;
+  const rankLabel = tier ? `${RANKS[tier - 1]} ${player.rank_tier % 10 || ""}`.trim() : `Unranked (using ${BR[b]} data)`;
   const posCount = [0, 0, 0, 0, 0];
   for (const m of matches) { const h = byId[m.hero_id]; if (h) posCount[guessPos(h, m.lane_role) - 1]++; }
-  const posTotal = posCount.reduce((a, b) => a + b, 0) || 1;
-  const mains = posCount.map((c, i) => ({ n: i + 1, share: c / posTotal })).sort((a, b) => b.share - a.share).filter((p, i) => i === 0 || p.share >= 0.2).slice(0, 2);
-
-  const rows = played.map((x) => {
-    const h = byId[x.hero_id];
-    return { h, games: x.games, win: x.win, wr: x.win / x.games, a: adj(x.win, x.games), meta: heroIn(h, bracket) };
-  });
-  const best = rows.filter((r) => r.games >= 5 && r.a >= 0.5).sort((a, b) => b.a - a.a).slice(0, 6);
-  const weak = rows.filter((r) => r.games >= 8 && r.wr < 0.46).sort((a, b) => a.a - b.a).slice(0, 5);
-  const anchors = (best.length ? best : rows.sort((a, b) => b.games - a.games)).slice(0, 5);
-  const playedSet = new Map(rows.map((r) => [r.h.id, r.games]));
-
-  const suggestions = mains.map((p) => {
-    const picks = metaList(p.n, bracket)
-      .filter((x) => (playedSet.get(x.h.id) || 0) < 3)
-      .map((x) => {
-        let sim = { score: 0, shared: [] }, like = null;
-        for (const a of anchors) { const s = similarity(x.h, a.h); if (s.score > sim.score) { sim = s; like = a.h; } }
-        return { ...x, like, shared: sim.shared, score: x.wr + sim.score * 0.02 };
-      })
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 4);
-    return { p, picks };
-  });
-
-  const metaTag = (m) => m.pr < MIN_PICK_RATE ? "rarely picked" : m.wr >= 0.52 ? "strong in the meta" : m.wr >= 0.49 ? "fine in the meta" : "weak in the meta";
-  const li = (h, title, sub, num, numSub, note) =>
-    `<li><button data-hero="${h.id}" data-note="${esc(note || "")}"><img src="${esc(img(h.img))}" alt="" loading="lazy"><span><b>${esc(title)}</b><small>${sub}</small></span><span class="num">${num}<small>${numSub}</small></span></button></li>`;
-
-  const mainNames = mains.map((p) => POS[p.n - 1].name).join(" and ");
+  const posTotal = posCount.reduce((a, c) => a + c, 0) || 1;
+  const mains = posCount.map((c, i) => ({ n: i + 1, share: c / posTotal })).sort((a, c) => c.share - a.share).filter((p, i) => i === 0 || p.share >= 0.2).slice(0, 2);
+  const rows = played.map((x) => { const h = byId[x.hero_id], mp = mainPos(h); return { h, mp, games: x.games, win: x.win, wr: x.win / x.games, a: adj(x.win, x.games), meta: ps(h, mp, b) }; });
+  const best = rows.filter((r) => r.games >= 5 && r.a >= 0.5).sort((a, c) => c.a - a.a).slice(0, 6);
+  const weak = rows.filter((r) => r.games >= 8 && r.wr < 0.46).sort((a, c) => a.a - c.a).slice(0, 5);
+  const anchors = (best.length ? best : rows.slice().sort((a, c) => c.games - a.games)).slice(0, 5);
+  const playedMap = new Map(rows.map((r) => [r.h.id, r.games]));
+  const suggestions = mains.map((p) => ({ p, picks: metaList(p.n, b).filter((x) => (playedMap.get(x.h.id) || 0) < 3).map((x) => {
+    let sim = { score: 0, shared: [] }, like = null;
+    for (const a of anchors) { const s = similarity(x.h, a.h); if (s.score > sim.score) { sim = s; like = a.h; } }
+    return { ...x, like, shared: sim.shared, score: x.wr + sim.score * 0.02 };
+  }).sort((a, c) => c.score - a.score).slice(0, 4) }));
+  const metaTag = (m) => !m || m.m < MIN_GAMES ? "rarely played" : m.wr >= 0.52 ? "strong in the meta" : m.wr >= 0.49 ? "fine in the meta" : "weak in the meta";
+  const li = (h, p, sub, v, vsub, cls = "") => `<li><a href="${heroUrl(h, p)}"><img src="${esc(img(h.img))}" alt="" loading="lazy"><span><b>${esc(h.name)}</b><small>${sub}</small></span><span class="v ${cls}">${v}<small>${vsub}</small></span></a></li>`;
   const top = best[0], drop = weak[0];
   const verdict = [
-    `You mostly play <b>${esc(mainNames)}</b>.`,
+    `You mostly play <b>${esc(mains.map((p) => POS[p.n - 1].name).join(" and "))}</b>.`,
     top ? `Your best hero is <b>${esc(top.h.name)}</b> (${pct(top.wr, 0)} over ${top.games} games), ${metaTag(top.meta)} at your rank.` : "",
     drop ? `<b>${esc(drop.h.name)}</b> is costing you games (${pct(drop.wr, 0)} over ${drop.games}).` : "",
     suggestions[0]?.picks[0] ? `Try <b>${esc(suggestions[0].picks[0].h.name)}</b> next.` : "",
   ].filter(Boolean).join(" ");
-
   out.innerHTML = `
-    <div class="summary">
-      <img src="${esc(prof.avatarfull || "")}" alt="">
-      <div>
-        <h2>${esc(prof.personaname)}</h2>
-        <p>${esc(rankLabel)} · ${total} ${ranked ? "ranked " : ""}games in the last ${days === "365" ? "12" : days === "180" ? "6" : "3"} months · ${played.length} heroes</p>
+    <div class="panel summary"><img class="av" src="${esc(prof.avatarfull || "")}" alt="">
+      <div><h2>${esc(prof.personaname)}</h2><p>${esc(rankLabel)} · ${total} ${ranked ? "ranked " : ""}games in the last ${days === "365" ? "12" : days === "180" ? "6" : "3"} months · ${played.length} heroes</p>
         <p class="verdict">${verdict}</p>
-        <div class="posbars">${posCount.map((c, i) => `<div class="posbar"><span>${esc(POS[i].name)}</span><span class="bar"><i style="width:${((c / posTotal) * 100).toFixed(0)}%"></i></span><span>${pct(c / posTotal, 0)}</span></div>`).join("")}</div>
-      </div>
-    </div>
+        <div class="posbars">${posCount.map((c, i) => `<div class="posbar"><span>${esc(POS[i].name)}</span><span class="bar"><i data-w="${((c / posTotal) * 100).toFixed(0)}"></i></span><span>${pct(c / posTotal, 0)}</span></div>`).join("")}</div></div></div>
     <div class="cols">
-      <div class="card"><h2>Keep playing</h2><p>Your most reliable heroes (at least 5 games), with how they're doing in the ${esc(RANKS[bracket - 1])} meta.</p>
-        <ul class="mini">${best.length ? best.map((r) => li(r.h, r.h.name, `<span class="chip ${r.meta.wr >= 0.5 ? "good" : "bad"}">${metaTag(r.meta)}</span>`, pct(r.wr, 0), `${r.games} games`)).join("") : `<li class="empty">No hero has 5+ games with a winning record yet.</li>`}</ul></div>
-      <div class="card"><h2>Consider dropping</h2><p>Heroes with 8+ games and under 46% wins. Replace them, or check the build: you may be buying differently from winning players.</p>
-        <ul class="mini">${weak.length ? weak.map((r) => li(r.h, r.h.name, `Meta win rate ${pct(r.meta.wr)} · ${metaTag(r.meta)}`, pct(r.wr, 0), `${r.games} games`, `You win ${pct(r.wr, 0)} of your games on this hero. Compare your usual items with these.`)).join("") : `<li class="empty">Nothing to drop. No hero with 8+ games is below 46%.</li>`}</ul></div>
-      <div class="card suggest"><h2>Try next</h2><p>Strong ${esc(RANKS[bracket - 1])} meta heroes in your main positions that you've barely played, closest to your best heroes first.</p>
-        ${suggestions.map((s) => `<h3>${esc(POS[s.p.n - 1].name)}</h3><ul class="mini">${s.picks.map((x) => li(x.h, x.h.name, x.like && x.shared.length ? `Like your ${esc(x.like.name)}: ${esc(x.shared.slice(0, 2).join(", "))}` : esc(x.h.roles.slice(0, 2).join(", ")), pct(x.wr), "meta win rate", x.like ? `Suggested because it plays like your ${esc(x.like.name)}.` : "")).join("")}</ul>`).join("")}
-      </div>
+      <section class="panel"><h2>Keep playing</h2><p class="note">Your most reliable heroes (5+ games), and how they're doing in the ${esc(BR[b])} meta.</p>
+        <ul class="mlist">${best.length ? best.map((r) => li(r.h, r.mp, metaTag(r.meta), pct(r.wr, 0), `${r.games} games`, "up")).join("") : `<li class="empty">No hero has 5+ games with a winning record yet.</li>`}</ul></section>
+      <section class="panel"><h2>Consider dropping</h2><p class="note">8+ games and under 46% wins. Replace them, or compare your items with the build on their page.</p>
+        <ul class="mlist">${weak.length ? weak.map((r) => li(r.h, r.mp, `Meta win rate ${r.meta ? pct(r.meta.wr) : "–"} · ${metaTag(r.meta)}`, pct(r.wr, 0), `${r.games} games`, "down")).join("") : `<li class="empty">Nothing to drop. No hero with 8+ games is under 46%.</li>`}</ul></section>
+      <section class="panel"><h2>Try next</h2><p class="note">Strong ${esc(BR[b])} heroes in your main roles that you've barely played, closest to your best heroes first.</p>
+        ${suggestions.map((s) => `<h3>${esc(POS[s.p.n - 1].name)}</h3><ul class="mlist">${s.picks.map((x) => li(x.h, s.p.n, x.like && x.shared.length ? `Like your ${esc(x.like.name)}: ${esc(x.shared.slice(0, 2).join(", "))}` : esc(x.h.roles.slice(0, 2).join(", ")), pct(x.wr), "win rate", "up")).join("")}</ul>`).join("")}</section>
     </div>
-    <p class="note">Positions are estimated from the lane you played and the hero. Your win rates are adjusted toward 50% when you have few games.</p>`;
+    <p class="note">Roles are estimated from the lane you played and the hero. Your win rates are pulled toward 50% when you have few games.</p>`;
+  animateBars(out);
 }
 
-/* ---------- draft helper ---------- */
-const draft = { pos: state.pos, enemy: [], ally: [], side: "enemy", q: "" };
-let MU = null, muIx = {}, muBase = [], muLoading = null, COUNTERS = null;
-function loadMU() {
-  if (muLoading) return muLoading;
-  fetch("data/counters.json").then((r) => r.json()).then((d) => { COUNTERS = d.threats; renderDraft(); }).catch(() => {});
-  muLoading = fetch("data/matchups.json")
-    .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then((d) => {
-      MU = d;
-      d.ids.forEach((id, i) => (muIx[id] = i));
-      muBase = d.g.map((row, i) => { const g = row.reduce((a, b) => a + b, 0); return g ? d.w[i].reduce((a, b) => a + b, 0) / g : 0.5; });
-      $("#muStamp").textContent = `Matchups from ${d.matches.toLocaleString()} ranked games · updated ${new Date(d.generated).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
-      renderDraft();
-    })
-    .catch(() => { muLoading = null; $("#muStamp").textContent = "Couldn't load matchup data. Refresh the page to try again."; });
-  return muLoading;
-}
-// How much better hero a does against b than their overall win rates predict, scaled down for small samples.
-function edge(a, b) {
-  const i = muIx[a], j = muIx[b];
-  if (i === undefined || j === undefined) return 0;
-  const g = MU.g[i][j];
-  if (!g) return 0;
-  const raw = MU.w[i][j] / g - (muBase[i] - muBase[j] + 0.5);
-  return raw * (g / (g + 300));
-}
-function renderDraftTabs() {
-  $("#draftPos").innerHTML = POS.map((p) =>
-    `<button class="tab" role="tab" data-dpos="${p.n}" aria-selected="${p.n === draft.pos}">${esc(p.name)}<small>${esc(p.sub)}</small></button>`
-  ).join("");
-}
-function renderSlots() {
-  const slot = (id, side) => {
-    const h = id && byId[id];
-    return h
-      ? `<button class="slot filled" data-remove="${side}:${h.id}" aria-label="Remove ${esc(h.name)}"><img src="${esc(img(h.img))}" alt=""><span>${esc(h.name)}</span></button>`
-      : `<div class="slot" aria-hidden="true"></div>`;
-  };
-  $("#enemySlots").innerHTML = [0, 1, 2, 3, 4].map((i) => slot(draft.enemy[i], "enemy")).join("");
-  $("#allySlots").innerHTML = [0, 1, 2, 3].map((i) => slot(draft.ally[i], "ally")).join("") + `<div class="slot" style="border-color:var(--red)" title="You"></div>`;
-}
-function renderPicker() {
+/* ---------- search palette ---------- */
+let palSel = 0, palList = [];
+function openPalette() {
   if (!META) return;
-  const q = draft.q.trim().toLowerCase();
-  const taken = new Set([...draft.enemy, ...draft.ally]);
-  const list = META.heroes.filter((h) => !q || h.name.toLowerCase().includes(q) || (h.name.match(/\b\w/g) || []).join("").toLowerCase() === q);
-  $("#pickGrid").innerHTML = list.length
-    ? list.map((h) => `<button class="pick${taken.has(h.id) ? " taken" : ""}" data-pick="${h.id}"${taken.has(h.id) ? ' aria-disabled="true"' : ""}><img src="${esc(img(h.img))}" alt="" loading="lazy">${esc(h.name)}</button>`).join("")
-    : `<p class="empty" style="grid-column:1/-1">No hero called "${esc(draft.q)}".</p>`;
+  $("#palette").hidden = false;
+  $("#paletteInput").value = "";
+  renderPalette();
+  $("#paletteInput").focus();
 }
-function renderDraft() {
-  renderSlots();
-  renderPicker();
-  const out = $("#draftOut");
-  if (!META) return;
-  const p = POS[draft.pos - 1];
-  const b = state.rank;
-  if (!MU) { out.innerHTML = `<p class="loading">Loading matchup data…</p>`; return; }
-  const taken = new Set([...draft.enemy, ...draft.ally]);
-  const cands = metaList(draft.pos, b).filter((x) => !taken.has(x.h.id)).map((x) => {
-    const edges = draft.enemy.map((e) => ({ e, v: edge(x.h.id, e) }));
-    const total = edges.reduce((s2, x2) => s2 + x2.v, 0);
-    return { ...x, edges, total, score: x.wr + total };
-  }).sort((a, c) => c.score - a.score);
-  const row = (x) => {
-    const chips = x.edges.slice().sort((a, c) => Math.abs(c.v) - Math.abs(a.v)).map(({ e, v }) =>
-      `<span class="edge ${v >= 0.005 ? "good" : v <= -0.005 ? "bad" : ""}">${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)} vs ${esc(byId[e].name)}</span>`).join("");
-    return `<li><button data-hero="${x.h.id}"><img src="${esc(img(x.h.img))}" alt="" loading="lazy"><span><b>${esc(x.h.name)}</b>${chips ? `<span class="edges">${chips}</span>` : `<small>${esc(x.h.roles.slice(0, 3).join(" · "))}</small>`}</span><span class="num">${pct(x.score)}<small>${draft.enemy.length ? "expected" : "win rate"}</small></span></button></li>`;
-  };
-  const best = cands.slice(0, 8);
-  const worst = draft.enemy.length ? cands.slice().sort((a, c) => a.total - c.total).slice(0, 3) : [];
-  out.innerHTML = `
-    <h2>Best ${esc(p.name)} picks</h2>
-    <p class="note">${draft.enemy.length
-      ? `Against ${draft.enemy.map((e) => esc(byId[e].name)).join(", ")} at ${esc(RANKS[b - 1])}. Expected win rate is the hero's win rate at your rank plus its matchup edge against each enemy, in percentage points.`
-      : `Add enemy heroes to see counter-picks. Until then, these are the strongest ${esc(p.name.toLowerCase())} heroes at ${esc(RANKS[b - 1])}.`}</p>
-    <ul class="mini">${best.map(row).join("") || `<li class="empty">No heroes left for this position.</li>`}</ul>
-    ${worst.length ? `<h3>Avoid</h3><ul class="mini">${worst.map(row).join("")}</ul>` : ""}
-    ${counterItems()}`;
+function closePalette() { $("#palette").hidden = true; }
+function renderPalette() {
+  const q = $("#paletteInput").value.trim().toLowerCase();
+  palList = META.heroes.filter((h) => !q || h.name.toLowerCase().includes(q) || (h.name.match(/\b\w/g) || []).join("").toLowerCase() === q)
+    .sort((a, b) => (q && b.name.toLowerCase().startsWith(q)) - (q && a.name.toLowerCase().startsWith(q))).slice(0, 40);
+  palSel = Math.min(palSel, Math.max(0, palList.length - 1));
+  $("#paletteList").innerHTML = palList.length ? palList.map((h, i) => { const p = mainPos(h), x = ps(h, p); return `<li role="option" data-i="${i}" aria-selected="${i === palSel}"><img src="${esc(img(h.img))}" alt=""><span><b>${esc(h.name)}</b><br><small>${h.pos.map((q2) => esc(POS[q2 - 1].name)).join(" · ")}</small></span><small>${x && x.m ? pct(x.wr) + " win" : ""}</small></li>`; }).join("")
+    : `<li class="empty">No hero found.</li>`;
+  $("#paletteList [aria-selected=true]")?.scrollIntoView({ block: "nearest" });
 }
-// Items worth buying against the enemy lineup, for the chosen position.
-function counterItems() {
-  if (!COUNTERS || !draft.enemy.length) return "";
-  const role = draft.pos <= 2 ? "core" : draft.pos === 3 ? "off" : "sup";
-  const itemByName = {};
-  for (const it of Object.values(META.items)) itemByName[it.name] = it;
-  const hits = COUNTERS
-    .map((t) => ({ t, foes: draft.enemy.map((e) => byId[e]).filter((h) => t.heroes.includes(h.name)) }))
-    .filter((x) => x.foes.length && x.t[role].length)
-    .sort((a, b) => b.foes.length - a.foes.length)
-    .slice(0, 5);
-  if (!hits.length) return `<h3>Items for this matchup</h3><p class="note">Nothing in their lineup needs a special item yet. Stick to the standard build.</p>`;
-  const rows = hits.map(({ t, foes }) => `<li class="threat">
-      <div class="titems">${t[role].slice(0, 3).map((n) => { const it = itemByName[n];
-        return `<span class="titem" title="${esc(n)}">${it ? `<img src="${esc(img(it.img))}" alt="" loading="lazy">` : ""}<span>${esc(n)}</span></span>`; }).join("")}</div>
-      <div><b>${esc(t.label)}</b>: ${foes.map((h) => esc(h.name)).join(", ")}<small>${esc(t[role + "Why"] || t.why)}</small></div>
-    </li>`).join("");
-  return `<h3>Items for this matchup</h3>
-    <p class="note">What a ${esc(POS[draft.pos - 1].name.toLowerCase())} should consider buying against this lineup, most important first.</p>
-    <ul class="threats">${rows}</ul>`;
-}
-function addPick(id) {
-  const list = draft[draft.side];
-  const max = draft.side === "enemy" ? 5 : 4;
-  if (draft.enemy.includes(id) || draft.ally.includes(id) || list.length >= max) return;
-  list.push(id);
-  if (draft.side === "enemy" && draft.enemy.length === 5 && draft.ally.length < 4) setSide("ally");
-  draft.q = ""; $("#pickSearch").value = "";
-  renderDraft();
-}
-function setSide(side) {
-  draft.side = side;
-  document.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.side === side)));
+function pickPalette(i) { const h = palList[i]; if (h) { closePalette(); location.hash = heroUrl(h); } }
+
+/* ---------- tooltip ---------- */
+function showTip(e) {
+  const t = e.target.closest("[data-tip]"), tip = $("#tip");
+  if (!t) { tip.hidden = true; return; }
+  const [name, cost, extra] = t.dataset.tip.split("|");
+  tip.innerHTML = `<b>${esc(name)}</b>${cost ? `<span>${esc(cost)}</span>` : ""}${extra ? `<div>${esc(extra)}</div>` : ""}`;
+  tip.hidden = false;
+  const r = t.getBoundingClientRect(), w = tip.offsetWidth;
+  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
+  tip.style.top = (r.top - tip.offsetHeight - 8 < 8 ? r.bottom + 8 : r.top - tip.offsetHeight - 8) + "px";
 }
 
-/* ---------- routing and events ---------- */
+/* ---------- routing ---------- */
+let lastView = "";
 function route() {
-  const v = ["meta", "pool", "draft", "about"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "meta";
-  document.querySelectorAll(".view").forEach((s) => (s.hidden = s.id !== "view-" + v));
-  document.querySelectorAll("nav a").forEach((a) => (a.dataset.view === v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-  closeSheet();
-  if (v === "draft") { loadMU(); renderDraft(); }
+  const hash = location.hash.slice(1);
+  const hm = hash.match(/^hero-(.+?)(?:-pos([1-5]))?$/);
+  const v = hm ? "hero" : ["meta", "pool", "draft", "about"].includes(hash) ? hash : "meta";
+  const apply = () => {
+    document.querySelectorAll(".view").forEach((s) => (s.hidden = s.id !== "view-" + v));
+    document.querySelectorAll(".nav a").forEach((a) => (a.dataset.view === v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+    if (v !== "hero") document.title = "Draftwise: Dota 2 meta, builds and draft helper";
+    if (!META) return;
+    if (v === "hero") renderHero(hm[1], hm[2] ? Number(hm[2]) : null);
+    if (v === "meta") renderMeta();
+    if (v === "draft") { loadMU().then(() => loadCounters()).then(renderDraft); renderDraft(); }
+  };
+  closePalette(); $("#tip").hidden = true;
+  if (document.startViewTransition && !reduced && lastView) document.startViewTransition(apply); else apply();
+  if (lastView && (v === "hero" || v !== lastView)) scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  lastView = v;
 }
 
-$("#rank").innerHTML = RANKS.map((r, i) => `<option value="${i + 1}"${i + 1 === state.rank ? " selected" : ""}>${r}</option>`).join("");
-renderTabs();
-$("#posTabs").addEventListener("click", (e) => {
-  const t = e.target.closest("[data-pos]"); if (!t) return;
-  state.pos = Number(t.dataset.pos); store.set("pos", state.pos); renderTabs(); renderMeta();
-});
-$("#rank").addEventListener("change", (e) => { state.rank = Number(e.target.value); store.set("rank", state.rank); renderMeta(); });
+/* ---------- events ---------- */
+$("#posTabs").addEventListener("click", (e) => { const t = e.target.closest("[data-pos]"); if (!t) return; state.pos = Number(t.dataset.pos); store.set("pos", state.pos); renderMeta(); });
+$("#brSeg").addEventListener("click", (e) => { const t = e.target.closest("[data-br]"); if (!t) return; state.br = Number(t.dataset.br); store.set("br", state.br); renderMeta(); });
 $("#search").addEventListener("input", (e) => { state.q = e.target.value; renderMeta(); });
-document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-hero]"); if (t) openHero(Number(t.dataset.hero), t.dataset.note || "");
-});
-$("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") closeSheet(); });
-$("#sheetClose").addEventListener("click", closeSheet);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
-$("#poolForm").addEventListener("submit", analyse);
-$("#draftRank").innerHTML = $("#rank").innerHTML;
-renderDraftTabs();
-$("#draftPos").addEventListener("click", (e) => {
-  const t = e.target.closest("[data-dpos]"); if (!t) return;
-  draft.pos = Number(t.dataset.dpos); renderDraftTabs(); renderDraft();
-});
-$("#draftRank").addEventListener("change", (e) => { state.rank = Number(e.target.value); $("#rank").value = e.target.value; store.set("rank", state.rank); renderMeta(); renderDraft(); });
-$("#rank").addEventListener("change", (e) => { $("#draftRank").value = e.target.value; });
+$("#draftPos").addEventListener("click", (e) => { const t = e.target.closest("[data-dpos]"); if (!t) return; draft.pos = Number(t.dataset.dpos); renderDraft(); });
 $("#pickGrid").addEventListener("click", (e) => { const t = e.target.closest("[data-pick]"); if (t) addPick(Number(t.dataset.pick)); });
 $("#pickSearch").addEventListener("input", (e) => { draft.q = e.target.value; renderPicker(); });
-$("#pickSearch").addEventListener("keydown", (e) => {
-  if (e.key !== "Enter") return;
-  e.preventDefault();
-  const first = $("#pickGrid .pick:not(.taken)"); if (first) addPick(Number(first.dataset.pick));
-});
-document.querySelector(".seg").addEventListener("click", (e) => { const t = e.target.closest("[data-side]"); if (t) setSide(t.dataset.side); });
+$("#pickSearch").addEventListener("keydown", (e) => { if (e.key !== "Enter") return; e.preventDefault(); const f = $("#pickGrid .pick:not(.taken)"); if (f) addPick(Number(f.dataset.pick)); });
+$("#sideSeg").addEventListener("click", (e) => { const t = e.target.closest("[data-side]"); if (t) setSide(t.dataset.side); });
 document.querySelector(".board").addEventListener("click", (e) => {
   const t = e.target.closest("[data-remove]"); if (!t) return;
   const [side, id] = t.dataset.remove.split(":");
-  draft[side] = draft[side].filter((x) => x !== Number(id));
-  renderDraft();
+  draft[side] = draft[side].filter((x) => x !== Number(id)); renderDraft();
 });
 $("#draftReset").addEventListener("click", () => { draft.enemy = []; draft.ally = []; setSide("enemy"); renderDraft(); });
+document.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-counter]");
+  if (c) { const id = Number(c.dataset.counter); if (!draft.enemy.includes(id) && draft.enemy.length < 5) { draft.ally = draft.ally.filter((x) => x !== id); draft.enemy.push(id); } setSide("enemy"); location.hash = "#draft"; }
+});
+$("#poolForm").addEventListener("submit", analyse);
 $("#pid").value = store.get("pid", "");
-window.addEventListener("hashchange", route);
+$("#openPalette").addEventListener("click", openPalette);
+$("#palette").addEventListener("click", (e) => { if (e.target.id === "palette") closePalette(); const li = e.target.closest("[data-i]"); if (li) pickPalette(Number(li.dataset.i)); });
+$("#paletteInput").addEventListener("input", () => { palSel = 0; renderPalette(); });
+$("#paletteInput").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown") { e.preventDefault(); palSel = Math.min(palList.length - 1, palSel + 1); renderPalette(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); palSel = Math.max(0, palSel - 1); renderPalette(); }
+  else if (e.key === "Enter") { e.preventDefault(); pickPalette(palSel); }
+});
+document.addEventListener("keydown", (e) => {
+  const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
+  if (e.key === "Escape") { closePalette(); $("#tip").hidden = true; }
+  else if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing)) { e.preventDefault(); openPalette(); }
+});
+document.addEventListener("mouseover", showTip);
+document.addEventListener("focusin", showTip);
+addEventListener("scroll", () => { $("#tip").hidden = true; }, { passive: true });
+addEventListener("hashchange", route);
 route();
 
-fetch("data/meta.json")
-  .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
-  .then((d) => {
-    META = d;
-    byId = Object.fromEntries(d.heroes.map((h) => [h.id, h]));
-    totals = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => d.heroes.reduce((s, h) => s + h.br[i][0], 0) / 10);
-    const when = new Date(d.generated);
-    $("#stamp").textContent = `Patch ${d.patch} · ${d.heroes.length} heroes · updated ${when.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
-    renderMeta();
-    if (location.hash === "#draft") renderDraft();
-  })
-  .catch(() => { $("#stamp").textContent = "Couldn't load meta data. Refresh the page to try again."; });
+fetch("data/meta.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => {
+  META = d;
+  BR = d.brackets;
+  for (const h of d.heroes) { h.slug = slugOf(h.name); byId[h.id] = h; bySlug[h.slug] = h; }
+  for (const p of [1, 2, 3, 4, 5]) posTotals[p] = [0, 1, 2, 3, 4].map((b) => d.heroes.reduce((s, h) => s + (h.p[p] ? (b === 4 ? h.p[p].all[0] : h.p[p].br[b][0]) : 0), 0));
+  if (state.br > 4) state.br = 2;
+  $("#stamp").textContent = `Patch ${d.patch} · updated ${new Date(d.generated).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
+  lastView = ""; route();
+}).catch(() => { $("#stamp").textContent = "Couldn't load meta data. Refresh the page to try again."; });
 }

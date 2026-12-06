@@ -2,18 +2,21 @@
 
 A free Dota 2 site for ranked players:
 
-- **Meta by position:** the highest win-rate heroes for positions 1–5 in your rank, with item builds by game phase.
+- **Meta by position:** the highest win-rate heroes for positions 1–5 in your rank bracket.
+- **Hero pages:** item builds, starting items, skill builds and talents for each role the hero is played in, plus matchups and counter items.
 - **Draft helper:** enter the enemy picks and get the best heroes for your position against that lineup, from about a million recent ranked games.
 - **My hero pool:** enter a Friend ID to see which heroes to keep, which to drop, and which meta heroes to try next (matched to the heroes you already play well).
 
-Data comes from the free [OpenDota API](https://docs.opendota.com/).
+Data comes from the free [STRATZ API](https://stratz.com/api) (win rates, item and skill builds per position and rank) and the [OpenDota API](https://docs.opendota.com/) (hero data, pictures, matchups, player lookups).
+
+**Setup:** the data build needs a free STRATZ token. Get one at https://stratz.com/api (log in with Steam), then add it to the repository under **Settings → Secrets and variables → Actions → New repository secret**, named `STRATZ_TOKEN`.
 
 ## How it works
 
 | File | What it does |
 |---|---|
 | `index.html`, `style.css`, `app.js` | The website. Plain HTML/CSS/JS, no build step. |
-| `scripts/build-data.mjs` | Downloads hero stats, lanes and item builds from OpenDota into `data/meta.json` (~6 min). |
+| `scripts/build-data.mjs` | Downloads per-position win rates, item builds, skill builds and talents from STRATZ (plus hero and item data from OpenDota) into `data/meta.json` (~3 min). |
 | `scripts/build-matchups.mjs` | Counts hero-vs-hero results in ~1M recent ranked games into `data/matchups.json` (~1 min). |
 | `data/counters.json` | Hand-written counter items by threat (illusions, healing, invisibility…). Edit it to change the draft helper's item advice. |
 | `data/meta.json`, `data/matchups.json` | The data snapshots the site reads. |
@@ -32,7 +35,7 @@ Then open http://localhost:8000. (Opening `index.html` directly from disk won't 
 To refresh the data:
 
 ```bash
-node scripts/build-data.mjs
+STRATZ_TOKEN=your-token node scripts/build-data.mjs
 node scripts/build-matchups.mjs
 ```
 
@@ -47,6 +50,5 @@ Netlify and Vercel work too: point them at the repo, with no build command and `
 
 ## Ideas for version 2
 
-- Exact positions and rank-filtered item builds from the STRATZ API (free token).
 - Draft helper: ally synergy.
 - Matchup data for "Try next" suggestions.
