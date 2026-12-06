@@ -3,7 +3,7 @@
 A free Dota 2 site for ranked players:
 
 - **Meta by position:** the highest win-rate heroes for positions 1–5 in your rank bracket.
-- **Hero pages:** item builds, starting items, skill builds and talents for each role the hero is played in, plus matchups and counter items.
+- **Hero pages:** item builds, starting items, skill builds and talents for each role the hero is played in, plus matchups, counter items and example wins and losses with full scoreboards.
 - **Draft helper:** enter the enemy picks and get the best heroes for your position against that lineup, from about a million recent ranked games.
 - **My hero pool:** enter a Friend ID to see which heroes to keep, which to drop, and which meta heroes to try next (matched to the heroes you already play well).
 
@@ -18,6 +18,7 @@ Data comes from the free [STRATZ API](https://stratz.com/api) (win rates, item a
 | `index.html`, `style.css`, `app.js` | The website. Plain HTML/CSS/JS, no build step. |
 | `scripts/build-data.mjs` | Downloads per-position win rates, item builds, skill builds and talents from STRATZ (plus hero and item data from OpenDota) into `data/meta.json` (~3 min). |
 | `scripts/build-matchups.mjs` | Counts hero-vs-hero results in ~1M recent ranked games into `data/matchups.json` (~1 min). |
+| `scripts/build-matches.mjs` | Picks recent Legend+ ranked games for every hero and reads each player's role, KDA, net worth and items from STRATZ into `data/matches.json` (example wins and losses, ~3 min). |
 | `data/counters.json` | Hand-written counter items by threat (illusions, healing, invisibility…). Edit it to change the draft helper's item advice. |
 | `data/meta.json`, `data/matchups.json` | The data snapshots the site reads. |
 | `.github/workflows/update-data.yml` | Re-runs the build every day and commits the new data. |
@@ -37,6 +38,7 @@ To refresh the data:
 ```bash
 STRATZ_TOKEN=your-token node scripts/build-data.mjs
 node scripts/build-matchups.mjs
+STRATZ_TOKEN=your-token node scripts/build-matches.mjs
 ```
 
 ## Put it online for free (GitHub Pages)

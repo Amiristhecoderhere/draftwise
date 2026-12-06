@@ -21,10 +21,13 @@ jobs:
         env:
           STRATZ_TOKEN: ${{ secrets.STRATZ_TOKEN }}
       - run: node scripts/build-matchups.mjs
+      - run: node scripts/build-matches.mjs
+        env:
+          STRATZ_TOKEN: ${{ secrets.STRATZ_TOKEN }}
       - name: Commit new data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/meta.json data/matchups.json
+          git add data/meta.json data/matchups.json data/matches.json
           git diff --cached --quiet || git commit -m "Update meta data"
           git push

@@ -183,9 +183,59 @@ function renderHero(slug, p) {
           <section class="panel" id="heroCounter"></section>
         </div>
       </div>
+      <section class="panel exm" id="heroMatches"><h2>Example matches</h2><div class="skeleton"></div></section>
     </div>`;
   countUp(el);
   Promise.all([loadMU(), loadCounters()]).then(() => renderHeroExtras(h, p));
+  loadMatches().then(() => renderMatches(h, p));
+}
+
+/* ---------- example matches ---------- */
+let MATCHES = null, mLoading = null, exSide = 0;
+function loadMatches() {
+  mLoading ||= fetch("data/matches.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => { MATCHES = d; }).catch(() => { mLoading = null; });
+  return mLoading;
+}
+const dur = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+function ago(t) {
+  const h = Math.max(1, Math.round((Date.now() / 1000 - t) / 3600));
+  return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
+}
+const tierName = (r) => (r ? `${RANKS[Math.min(8, Math.floor(r / 10)) - 1] || ""} ${r % 10 || ""}`.trim() : "Ranked");
+function renderMatches(h, p) {
+  const el = $("#heroMatches");
+  if (!el) return;
+  const ex = MATCHES?.heroes?.[h.id]?.[p];
+  if (!ex || (!ex[0].length && !ex[1].length)) {
+    el.innerHTML = `<h2>Example matches</h2><p class="note">No recent Legend+ games with ${esc(h.name)} as ${esc(POS[p - 1].name.toLowerCase())} in today's sample. Check another role.</p>`;
+    return;
+  }
+  if (!ex[exSide].length) exSide = 1 - exSide;
+  const card = (id) => {
+    const m = MATCHES.matches[id];
+    const me = m.p.find((x) => x[0] === h.id);
+    const won = me[1] === m.rw;
+    const mine = m.p.filter((x) => x[1] === me[1] && x !== me).sort((a, b) => a[2] - b[2]);
+    const foes = m.p.filter((x) => x[1] !== me[1]).sort((a, b) => a[2] - b[2]);
+    const face = (x) => byId[x[0]] ? `<img src="${esc(img(byId[x[0]].img))}" alt="${esc(byId[x[0]].name)}" title="${esc(byId[x[0]].name)}" loading="lazy">` : "";
+    const items = (x) => x[8].map((it) => it ? itemIcon(it) : `<span class="it empty-slot"></span>`).join("") + (x[9] && META.items[x[9]] ? `<span class="nt">${itemIcon(x[9])}</span>` : "");
+    const board = (team, label, isWin) => `<div class="team"><h4 class="${isWin ? "up" : "down"}">${label}${isWin ? " · won" : " · lost"}</h4>${team.map((x) => `<div class="sbrow${x === me ? " me" : ""}">${face(x)}<span class="sbname">${esc(byId[x[0]]?.name || "")}<small>${x[2] ? POS[x[2] - 1].name : ""}</small></span><span class="kda">${x[3]}/${x[4]}/${x[5]}</span><span class="nw">${fmtN(x[6])}</span><span class="sbitems">${items(x)}</span></div>`).join("")}</div>`;
+    const radiant = m.p.filter((x) => x[1] === 1).sort((a, b) => a[2] - b[2]), dire = m.p.filter((x) => x[1] === 0).sort((a, b) => a[2] - b[2]);
+    return `<details class="match ${won ? "won" : "lost"}"><summary>
+        <span class="res">${won ? "Won" : "Lost"}<small>${dur(m.d)}</small></span>
+        <span class="kda big">${me[3]}/${me[4]}/${me[5]}<small>K/D/A · ${fmtN(me[6])} net worth</small></span>
+        <span class="mitems">${items(me)}</span>
+        <span class="lineup"><span class="faces">${face(me)}${mine.map(face).join("")}</span><span class="vsx">vs</span><span class="faces">${foes.map(face).join("")}</span></span>
+        <span class="when">${esc(tierName(m.r))}<small>${ago(m.t)}</small></span>
+      </summary>
+      <div class="sb">${board(radiant, "Radiant", m.rw === 1)}${board(dire, "Dire", m.rw === 0)}
+        <p class="links">Full match: <a href="https://stratz.com/matches/${id}" target="_blank" rel="noopener">STRATZ</a> · <a href="https://www.opendota.com/matches/${id}" target="_blank" rel="noopener">OpenDota</a> · <a href="https://www.dotabuff.com/matches/${id}" target="_blank" rel="noopener">Dotabuff</a></p></div>
+    </details>`;
+  };
+  el.innerHTML = `<div class="exhead"><div><h2>Example matches</h2><p class="note">Recent Legend+ ranked games with ${esc(h.name)} as ${esc(POS[p - 1].name.toLowerCase())}. Click a game for the full scoreboard.</p></div>
+    <div class="seg" role="radiogroup" aria-label="Show"><button type="button" role="radio" data-ex="0" aria-checked="${exSide === 0}">Wins (${ex[0].length})</button><button type="button" role="radio" data-ex="1" aria-checked="${exSide === 1}">Losses (${ex[1].length})</button></div></div>
+    <div class="mlistx">${ex[exSide].map(card).join("") || `<p class="note">No ${exSide ? "losses" : "wins"} in today's sample.</p>`}</div>`;
+  el.querySelector(".seg").onclick = (e) => { const t = e.target.closest("[data-ex]"); if (t) { exSide = Number(t.dataset.ex); renderMatches(h, p); } };
 }
 function renderHeroExtras(h, p) {
   const mu = $("#heroMU"), ct = $("#heroCounter");
