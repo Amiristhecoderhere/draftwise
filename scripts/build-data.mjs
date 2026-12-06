@@ -49,8 +49,8 @@ async function gql(query) {
       if (body.errors?.length) throw new Error(body.errors[0].message);
       return body.data;
     } catch (e) {
-      if (i >= 4) throw new Error(`STRATZ: ${e.message}`);
-      await sleep(5000 * i);
+      if (i >= 8) throw new Error(`STRATZ: ${e.message}`); // ~4 min of retries rides out short outages (503s)
+      await sleep(Math.min(60000, 5000 * 2 ** (i - 1)));
     }
   }
 }

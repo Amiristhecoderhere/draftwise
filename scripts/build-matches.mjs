@@ -22,7 +22,7 @@ async function gql(query) {
       const body = JSON.parse(text);
       if (body.errors?.length) { const err = new Error(body.errors[0].message); err.fatal = true; throw err; }
       return body.data;
-    } catch (e) { if (e.fatal || i >= 4) throw new Error(`STRATZ: ${e.message}`); await sleep(5000 * i); }
+    } catch (e) { if (e.fatal || i >= 8) throw new Error(`STRATZ: ${e.message}`); await sleep(Math.min(60000, 5000 * 2 ** (i - 1))); }
   }
 }
 
