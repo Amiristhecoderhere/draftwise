@@ -135,6 +135,12 @@ for (const h of heroStats) {
   });
 }
 
+// Counter items suggested by the draft helper (data/counters.json) need names and pictures too.
+const { readFile } = await import("node:fs/promises");
+const counters = JSON.parse(await readFile(new URL("../data/counters.json", import.meta.url), "utf8"));
+const counterNames = new Set(counters.threats.flatMap((t) => [...t.core, ...t.off, ...t.sup]));
+for (const it of Object.values(itemById)) if (counterNames.has(it.dname)) usedItems.add(it.id);
+
 const items = {};
 for (const id of usedItems) {
   const it = itemById[id];

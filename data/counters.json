@@ -1,0 +1,307 @@
+{
+  "note": "Counter items by threat. 'core' = positions 1-2, 'off' = position 3, 'sup' = positions 4-5. Hero and item names must match the in-game names exactly. Optional coreWhy/offWhy/supWhy replace 'why' for that role.",
+  "threats": [
+    {
+      "id": "illusions",
+      "label": "Illusions and summons",
+      "why": "Area damage clears their units before they surround you.",
+      "heroes": [
+        "Phantom Lancer",
+        "Naga Siren",
+        "Chaos Knight",
+        "Terrorblade",
+        "Meepo",
+        "Arc Warden",
+        "Broodmother",
+        "Lycan",
+        "Nature's Prophet",
+        "Enigma",
+        "Visage",
+        "Lone Druid",
+        "Warlock",
+        "Beastmaster",
+        "Chen"
+      ],
+      "core": [
+        "Battle Fury",
+        "Mjollnir",
+        "Maelstrom"
+      ],
+      "off": [
+        "Crimson Guard",
+        "Shiva's Guard",
+        "Radiance"
+      ],
+      "sup": [
+        "Ghost Scepter",
+        "Force Staff"
+      ],
+      "supWhy": "Ghost Scepter and Force Staff save you when illusions jump on you."
+    },
+    {
+      "id": "evasion",
+      "label": "Evasion",
+      "why": "True Strike ignores their evasion, so your attacks connect.",
+      "heroes": [
+        "Phantom Assassin",
+        "Windranger",
+        "Brewmaster"
+      ],
+      "core": [
+        "Monkey King Bar",
+        "Bloodthorn"
+      ],
+      "off": [
+        "Monkey King Bar"
+      ],
+      "sup": []
+    },
+    {
+      "id": "healing",
+      "label": "Heavy healing",
+      "why": "Healing reduction and damage over time cut off their sustain.",
+      "heroes": [
+        "Alchemist",
+        "Huskar",
+        "Necrophos",
+        "Morphling",
+        "Oracle",
+        "Lifestealer",
+        "Undying",
+        "Omniknight",
+        "Abaddon",
+        "Treant Protector",
+        "Witch Doctor",
+        "Io",
+        "Dazzle",
+        "Timbersaw",
+        "Warlock"
+      ],
+      "core": [
+        "Eye of Skadi",
+        "Shiva's Guard"
+      ],
+      "off": [
+        "Shiva's Guard",
+        "Spirit Vessel"
+      ],
+      "sup": [
+        "Spirit Vessel",
+        "Urn of Shadows"
+      ]
+    },
+    {
+      "id": "invisible",
+      "label": "Invisibility",
+      "why": "Detection stops them from picking fights on their terms.",
+      "heroes": [
+        "Riki",
+        "Clinkz",
+        "Bounty Hunter",
+        "Weaver",
+        "Nyx Assassin",
+        "Invoker",
+        "Mirana",
+        "Treant Protector"
+      ],
+      "core": [
+        "Dust of Appearance"
+      ],
+      "off": [
+        "Dust of Appearance"
+      ],
+      "sup": [
+        "Sentry Ward",
+        "Dust of Appearance",
+        "Gem of True Sight"
+      ]
+    },
+    {
+      "id": "magic",
+      "label": "Magic burst",
+      "why": "Magic immunity and magic resistance keep you alive through their combo.",
+      "heroes": [
+        "Lina",
+        "Lion",
+        "Zeus",
+        "Skywrath Mage",
+        "Tinker",
+        "Leshrac",
+        "Queen of Pain",
+        "Invoker",
+        "Storm Spirit",
+        "Pugna",
+        "Earthshaker",
+        "Sand King",
+        "Jakiro",
+        "Death Prophet",
+        "Outworld Devourer",
+        "Ancient Apparition",
+        "Puck"
+      ],
+      "core": [
+        "Black King Bar",
+        "Mage Slayer"
+      ],
+      "off": [
+        "Pipe of Insight",
+        "Black King Bar"
+      ],
+      "sup": [
+        "Glimmer Cape",
+        "Pipe of Insight"
+      ]
+    },
+    {
+      "id": "elusive",
+      "label": "Slippery heroes",
+      "why": "Silences, roots and stuns stop them from blinking away.",
+      "heroes": [
+        "Anti-Mage",
+        "Queen of Pain",
+        "Storm Spirit",
+        "Puck",
+        "Ember Spirit",
+        "Void Spirit",
+        "Weaver",
+        "Slark",
+        "Morphling",
+        "Kez",
+        "Pangolier",
+        "Earth Spirit",
+        "Monkey King",
+        "Faceless Void"
+      ],
+      "core": [
+        "Orchid Malevolence",
+        "Bloodthorn",
+        "Abyssal Blade"
+      ],
+      "off": [
+        "Scythe of Vyse",
+        "Rod of Atos"
+      ],
+      "sup": [
+        "Rod of Atos",
+        "Gleipnir"
+      ]
+    },
+    {
+      "id": "physical",
+      "label": "Right-click carries",
+      "why": "Armor, evasion and disarms blunt their physical damage.",
+      "heroes": [
+        "Phantom Assassin",
+        "Sven",
+        "Troll Warlord",
+        "Ursa",
+        "Slark",
+        "Faceless Void",
+        "Lifestealer",
+        "Juggernaut",
+        "Wraith King",
+        "Chaos Knight",
+        "Monkey King",
+        "Drow Ranger",
+        "Luna",
+        "Gyrocopter",
+        "Spectre"
+      ],
+      "core": [
+        "Butterfly",
+        "Satanic"
+      ],
+      "off": [
+        "Blade Mail",
+        "Assault Cuirass",
+        "Shiva's Guard"
+      ],
+      "sup": [
+        "Ghost Scepter",
+        "Force Staff",
+        "Solar Crest"
+      ]
+    },
+    {
+      "id": "passives",
+      "label": "Strong passives",
+      "why": "Break disables their passive skills, which carry these heroes.",
+      "heroes": [
+        "Bristleback",
+        "Spectre",
+        "Phantom Assassin",
+        "Huskar",
+        "Medusa",
+        "Phantom Lancer",
+        "Timbersaw",
+        "Viper",
+        "Faceless Void",
+        "Troll Warlord"
+      ],
+      "core": [
+        "Silver Edge"
+      ],
+      "off": [
+        "Silver Edge"
+      ],
+      "sup": []
+    },
+    {
+      "id": "buffs",
+      "label": "Saves and buffs",
+      "why": "Dispels remove the shields and buffs they put on their team.",
+      "heroes": [
+        "Omniknight",
+        "Oracle",
+        "Ogre Magi",
+        "Abaddon",
+        "Lich",
+        "Treant Protector",
+        "Windranger"
+      ],
+      "core": [
+        "Nullifier",
+        "Disperser"
+      ],
+      "off": [
+        "Nullifier"
+      ],
+      "sup": [
+        "Eul's Scepter of Divinity"
+      ]
+    },
+    {
+      "id": "lockdown",
+      "label": "Single-target disables",
+      "why": "Spell block and magic immunity stop the disable before it lands.",
+      "heroes": [
+        "Lion",
+        "Shadow Shaman",
+        "Bane",
+        "Legion Commander",
+        "Doom",
+        "Batrider",
+        "Beastmaster",
+        "Grimstroke",
+        "Pudge",
+        "Rubick",
+        "Dark Willow",
+        "Primal Beast",
+        "Shadow Demon",
+        "Winter Wyvern"
+      ],
+      "core": [
+        "Linken's Sphere",
+        "Black King Bar"
+      ],
+      "off": [
+        "Lotus Orb",
+        "Black King Bar"
+      ],
+      "sup": [
+        "Lotus Orb",
+        "Glimmer Cape"
+      ]
+    }
+  ]
+}

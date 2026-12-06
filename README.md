@@ -15,6 +15,7 @@ Data comes from the free [OpenDota API](https://docs.opendota.com/).
 | `index.html`, `style.css`, `app.js` | The website. Plain HTML/CSS/JS, no build step. |
 | `scripts/build-data.mjs` | Downloads hero stats, lanes and item builds from OpenDota into `data/meta.json` (~6 min). |
 | `scripts/build-matchups.mjs` | Counts hero-vs-hero results in ~1M recent ranked games into `data/matchups.json` (~1 min). |
+| `data/counters.json` | Hand-written counter items by threat (illusions, healing, invisibility…). Edit it to change the draft helper's item advice. |
 | `data/meta.json`, `data/matchups.json` | The data snapshots the site reads. |
 | `.github/workflows/update-data.yml` | Re-runs the build every day and commits the new data. |
 
@@ -47,5 +48,5 @@ Netlify and Vercel work too: point them at the repo, with no build command and `
 ## Ideas for version 2
 
 - Exact positions and rank-filtered item builds from the STRATZ API (free token).
-- Draft helper: item changes against the enemy lineup, and ally synergy.
+- Draft helper: ally synergy.
 - Matchup data for "Try next" suggestions.

@@ -240,9 +240,10 @@ function renderPool(player, heroes, matches, days, ranked) {
 
 /* ---------- draft helper ---------- */
 const draft = { pos: state.pos, enemy: [], ally: [], side: "enemy", q: "" };
-let MU = null, muIx = {}, muBase = [], muLoading = null;
+let MU = null, muIx = {}, muBase = [], muLoading = null, COUNTERS = null;
 function loadMU() {
   if (muLoading) return muLoading;
+  fetch("data/counters.json").then((r) => r.json()).then((d) => { COUNTERS = d.threats; renderDraft(); }).catch(() => {});
   muLoading = fetch("data/matchups.json")
     .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then((d) => {
@@ -315,7 +316,29 @@ function renderDraft() {
       ? `Against ${draft.enemy.map((e) => esc(byId[e].name)).join(", ")} at ${esc(RANKS[b - 1])}. Expected win rate is the hero's win rate at your rank plus its matchup edge against each enemy, in percentage points.`
       : `Add enemy heroes to see counter-picks. Until then, these are the strongest ${esc(p.name.toLowerCase())} heroes at ${esc(RANKS[b - 1])}.`}</p>
     <ul class="mini">${best.map(row).join("") || `<li class="empty">No heroes left for this position.</li>`}</ul>
-    ${worst.length ? `<h3>Avoid</h3><ul class="mini">${worst.map(row).join("")}</ul>` : ""}`;
+    ${worst.length ? `<h3>Avoid</h3><ul class="mini">${worst.map(row).join("")}</ul>` : ""}
+    ${counterItems()}`;
+}
+// Items worth buying against the enemy lineup, for the chosen position.
+function counterItems() {
+  if (!COUNTERS || !draft.enemy.length) return "";
+  const role = draft.pos <= 2 ? "core" : draft.pos === 3 ? "off" : "sup";
+  const itemByName = {};
+  for (const it of Object.values(META.items)) itemByName[it.name] = it;
+  const hits = COUNTERS
+    .map((t) => ({ t, foes: draft.enemy.map((e) => byId[e]).filter((h) => t.heroes.includes(h.name)) }))
+    .filter((x) => x.foes.length && x.t[role].length)
+    .sort((a, b) => b.foes.length - a.foes.length)
+    .slice(0, 5);
+  if (!hits.length) return `<h3>Items for this matchup</h3><p class="note">Nothing in their lineup needs a special item yet. Stick to the standard build.</p>`;
+  const rows = hits.map(({ t, foes }) => `<li class="threat">
+      <div class="titems">${t[role].slice(0, 3).map((n) => { const it = itemByName[n];
+        return `<span class="titem" title="${esc(n)}">${it ? `<img src="${esc(img(it.img))}" alt="" loading="lazy">` : ""}<span>${esc(n)}</span></span>`; }).join("")}</div>
+      <div><b>${esc(t.label)}</b>: ${foes.map((h) => esc(h.name)).join(", ")}<small>${esc(t[role + "Why"] || t.why)}</small></div>
+    </li>`).join("");
+  return `<h3>Items for this matchup</h3>
+    <p class="note">What a ${esc(POS[draft.pos - 1].name.toLowerCase())} should consider buying against this lineup, most important first.</p>
+    <ul class="threats">${rows}</ul>`;
 }
 function addPick(id) {
   const list = draft[draft.side];
