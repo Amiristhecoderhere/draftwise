@@ -3,6 +3,7 @@ const API = "https://api.opendota.com/api";
 const CDN = "https://cdn.cloudflare.steamstatic.com";
 const STEAM64_BASE = 76561197960265728n;
 const MIN_GAMES = 150; // hide hero-role combos with fewer games in the chosen bracket
+const MIN_PICK = 0.01; // below this pick rate a hero is "niche": its win rate mostly reflects the few specialists who play it
 const ICON = {
   1: '<path d="M14.5 3.5 20.5 3.5 20.5 9.5 9 21 3 15z"/><path d="m6 12 6 6"/>',
   2: '<path d="M12 3 21 12 12 21 3 12z"/><circle cx="12" cy="12" r="2.5"/>',
@@ -48,7 +49,7 @@ function ps(h, p, b = state.br) {
 const mainPos = (h) => h.pos.slice().sort((a, b) => h.p[b].all[0] - h.p[a].all[0])[0];
 function metaList(p, b = state.br) {
   return META.heroes.filter((h) => h.p[p]).map((h) => ({ h, ...ps(h, p, b) }))
-    .filter((x) => x.m >= MIN_GAMES).sort((a, c) => c.wr - a.wr);
+    .filter((x) => x.m >= MIN_GAMES).map((x) => ({ ...x, niche: x.pr < MIN_PICK })).sort((a, c) => c.wr - a.wr);
 }
 const brLabel = (b) => (b === 4 ? "all ranks" : BR[b]);
 function spark(trend) {
@@ -97,25 +98,31 @@ function renderMeta() {
   renderBr();
   const list = metaList(state.pos);
   const q = state.q.trim().toLowerCase();
-  const ranked = list.map((x, i) => ({ ...x, rank: i + 1 }));
-  const shown = q ? ranked.filter((x) => x.h.name.toLowerCase().includes(q)) : ranked;
+  const ranked = list.filter((x) => !x.niche).map((x, i) => ({ ...x, rank: i + 1 }));
+  const niche = list.filter((x) => x.niche && x.wr >= 0.5).map((x) => ({ ...x, rank: "·" }));
+  const match = (x) => x.h.name.toLowerCase().includes(q);
+  const shown = q ? ranked.filter(match) : ranked;
   const top = q ? [] : shown.slice(0, 3);
   const rest = q ? shown : shown.slice(3);
+  const nicheShown = q ? niche.filter(match) : niche;
   $("#podium").innerHTML = top.map((x, i) => `<a class="card3" href="${heroUrl(x.h, state.pos)}" style="--i:${i}">
       <img src="${esc(img(x.h.img))}" alt=""><span class="rank">${x.rank}</span>
       <div class="body"><h3>${esc(x.h.name)}</h3><div class="meta"><span>${fmtN(x.m)} games · picked ${pct(x.pr)}</span><span class="wr">${pct(x.wr)}</span></div></div></a>`).join("");
-  $("#heroList").innerHTML = rest.length ? rest.map((x, i) => {
+  const row = (x, i) => {
     const w = Math.max(0, Math.min(1, (x.wr - 0.4) / 0.2));
-    return `<li><a class="row" href="${heroUrl(x.h, state.pos)}" style="--i:${i}">
+    return `<li><a class="row${x.niche ? " niche" : ""}" href="${heroUrl(x.h, state.pos)}" style="--i:${i}">
       <span class="rk">${x.rank}</span>
       <img class="portrait" src="${esc(img(x.h.img))}" alt="" loading="lazy">
       <span class="hname"><b>${esc(x.h.name)}</b><small><span class="attr ${esc(x.h.attr)}"></span>${esc(x.h.roles.slice(0, 2).join(" · "))}</small></span>
       <span class="barwrap"><span>Win rate, 40–60% scale</span><span class="bar ${x.wr < 0.5 ? "lo" : ""}"><i data-w="${(w * 100).toFixed(1)}"></i></span></span>
       ${spark(x.h.trend)}
-      <span class="num"><b class="${x.wr >= 0.5 ? "up" : "down"}">${pct(x.wr)}</b><small>${fmtN(x.m)} games</small></span>
+      <span class="num"><b class="${x.wr >= 0.5 ? "up" : "down"}">${pct(x.wr)}</b><small>${fmtN(x.m)} games · picked ${pct(x.pr)}</small></span>
       ${chev}</a></li>`;
-  }).join("") : (top.length ? "" : `<li class="empty">No ${esc(POS[state.pos - 1].name.toLowerCase())} heroes match "${esc(state.q)}".</li>`);
-  $("#metaNote").textContent = `Win rates for heroes played as ${POS[state.pos - 1].name.toLowerCase()} at ${brLabel(state.br)} in the last week. Heroes with fewer than ${MIN_GAMES} games are hidden. The sparkline is the hero's 7-day win rate across all roles.`;
+  };
+  const nicheHtml = nicheShown.length ? `<li class="nichehead"><h3>Rarely picked, but winning</h3><p>Picked in under ${pct(MIN_PICK)} of ${esc(POS[state.pos - 1].name.toLowerCase())} games. These win rates mostly come from the few players who specialise in the hero, so they're not ranked with the meta picks above.</p></li>${nicheShown.map((x, i) => row(x, rest.length + i)).join("")}` : "";
+  $("#heroList").innerHTML = rest.length || nicheHtml ? rest.map(row).join("") + nicheHtml
+    : (top.length ? "" : `<li class="empty">No ${esc(POS[state.pos - 1].name.toLowerCase())} heroes match "${esc(state.q)}".</li>`);
+  $("#metaNote").textContent = `Win rates for heroes played as ${POS[state.pos - 1].name.toLowerCase()} at ${brLabel(state.br)} in the last week. Heroes picked in under ${pct(MIN_PICK)} of games are listed separately at the bottom; heroes with fewer than ${MIN_GAMES} games are hidden. The sparkline is the hero's 7-day win rate across all roles.`;
   animateBars($("#heroList"));
 }
 
@@ -408,7 +415,7 @@ function renderPool(player, heroes, matches, days, ranked) {
   const weak = rows.filter((r) => r.games >= 8 && r.wr < 0.46).sort((a, c) => a.a - c.a).slice(0, 5);
   const anchors = (best.length ? best : rows.slice().sort((a, c) => c.games - a.games)).slice(0, 5);
   const playedMap = new Map(rows.map((r) => [r.h.id, r.games]));
-  const suggestions = mains.map((p) => ({ p, picks: metaList(p.n, b).filter((x) => (playedMap.get(x.h.id) || 0) < 3).map((x) => {
+  const suggestions = mains.map((p) => ({ p, picks: metaList(p.n, b).filter((x) => !x.niche && (playedMap.get(x.h.id) || 0) < 3).map((x) => {
     let sim = { score: 0, shared: [] }, like = null;
     for (const a of anchors) { const s = similarity(x.h, a.h); if (s.score > sim.score) { sim = s; like = a.h; } }
     return { ...x, like, shared: sim.shared, score: x.wr + sim.score * 0.02 };

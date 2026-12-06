@@ -343,3 +343,8 @@ kbd{font:600 12px "Chakra Petch",sans-serif;padding:2px 7px;border-radius:6px;bo
 .links a{color:var(--a2)}
 @media (max-width:1000px){.match summary{grid-template-columns:70px 130px minmax(0,1fr) 90px}.match .lineup{display:none}.sb{grid-template-columns:1fr}}
 @media (max-width:600px){.match summary{grid-template-columns:62px minmax(0,1fr) auto}.match .mitems{grid-column:1/-1;grid-row:2;flex-wrap:wrap}.sbrow{grid-template-columns:40px minmax(0,1fr) 58px 40px}.sbrow .sbitems{grid-column:1/-1;padding-left:48px}}
+.nichehead{list-style:none;margin:22px 0 4px;padding:0 4px}
+.nichehead h3{margin:0 0 4px;font:600 15px/1.3 "Chakra Petch",sans-serif;color:var(--ink)}
+.nichehead p{margin:0;color:var(--mute);font-size:13px;max-width:70ch}
+.row.niche{opacity:.82}
+.row.niche .rk{color:var(--mute)}
