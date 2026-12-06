@@ -1,0 +1,48 @@
+# Draftwise
+
+A free Dota 2 site for ranked players:
+
+- **Meta by position:** the highest win-rate heroes for positions 1–5 in your rank, with item builds by game phase.
+- **My hero pool:** enter a Friend ID to see which heroes to keep, which to drop, and which meta heroes to try next (matched to the heroes you already play well).
+
+Data comes from the free [OpenDota API](https://docs.opendota.com/).
+
+## How it works
+
+| File | What it does |
+|---|---|
+| `index.html`, `style.css`, `app.js` | The website. Plain HTML/CSS/JS, no build step. |
+| `scripts/build-data.mjs` | Downloads hero stats, lanes and item builds from OpenDota into `data/meta.json` (~6 min). |
+| `data/meta.json` | The meta snapshot the site reads. |
+| `.github/workflows/update-data.yml` | Re-runs the build every day and commits the new data. |
+
+Meta data is built once a day rather than per visitor, so the site stays fast and under OpenDota's free limits. Hero pool analysis calls OpenDota live from the visitor's browser (3 requests per analysis).
+
+## Run it locally
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open http://localhost:8000. (Opening `index.html` directly from disk won't work, because browsers block loading `data/meta.json` from `file://`.)
+
+To refresh the data:
+
+```bash
+node scripts/build-data.mjs
+```
+
+## Put it online for free (GitHub Pages)
+
+1. Create a GitHub repository and push this folder to it.
+2. In the repository: **Settings → Pages → Build and deployment → Source: Deploy from a branch**, branch `main`, folder `/ (root)`.
+3. Your site will be at `https://<your-username>.github.io/<repo-name>/`.
+4. The workflow in **Actions** refreshes the data every day. Run it by hand once from the Actions tab to check it works.
+
+Netlify and Vercel work too: point them at the repo, with no build command and `/` as the publish folder.
+
+## Ideas for version 2
+
+- Exact positions and rank-filtered item builds from the STRATZ API (free token).
+- Draft helper: counters and item changes against the enemy lineup.
+- Matchup data for "Try next" suggestions.

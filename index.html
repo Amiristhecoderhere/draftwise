@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draftwise: Dota 2 meta and hero pool</title>
+<meta name="description" content="Best Dota 2 heroes for each position in your rank, their item builds, and a personal analysis of your hero pool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#meta"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 29 9v14L16 30 3 23V9z" fill="var(--red)"/><path d="M10 21 21 10M14 22l8-8" stroke="var(--bg)" stroke-width="2.6" stroke-linecap="round"/></svg>Draftwise</a>
+  <nav>
+    <a href="#meta" data-view="meta">Meta by position</a>
+    <a href="#pool" data-view="pool">My hero pool</a>
+    <a href="#about" data-view="about">About</a>
+  </nav>
+</header>
+
+<main>
+  <!-- META -->
+  <section id="view-meta" class="view">
+    <div class="band hero-band">
+      <div class="intro">
+        <h1>What to pick in your next ranked game</h1>
+        <p class="lede">The strongest heroes for each position in your rank right now, and what the players winning with them buy.</p>
+        <p class="stamp" id="stamp">Loading meta data…</p>
+      </div>
+      <div class="controls">
+        <div class="tabs" role="tablist" aria-label="Position" id="posTabs"></div>
+        <label class="field">Your rank
+          <select id="rank"></select>
+        </label>
+      </div>
+    </div>
+    <div class="band list-band">
+      <div class="list-head">
+        <h2 id="listTitle">Carry</h2>
+        <input id="search" type="search" placeholder="Filter heroes" aria-label="Filter heroes">
+      </div>
+      <ol class="herolist" id="heroList"></ol>
+      <p class="note">Win rate is the hero's overall win rate in the selected rank. Heroes are grouped by the lane they're usually played in, so positions are estimates.</p>
+    </div>
+  </section>
+
+  <!-- POOL -->
+  <section id="view-pool" class="view" hidden>
+    <div class="band hero-band">
+      <div class="intro">
+        <h1>Your hero pool, checked against the meta</h1>
+        <p class="lede">Enter your Dota 2 Friend ID. We look at your recent matches and tell you which heroes to keep, which to drop, and which meta heroes to try next.</p>
+      </div>
+      <form id="poolForm" class="poolform" novalidate>
+        <label class="field grow">Friend ID, Steam ID or profile link
+          <input id="pid" inputmode="numeric" autocomplete="off" placeholder="e.g. 123456789" required>
+        </label>
+        <label class="field">Matches from
+          <select id="window">
+            <option value="90">Last 3 months</option>
+            <option value="180" selected>Last 6 months</option>
+            <option value="365">Last 12 months</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="rankedOnly" checked> Ranked only</label>
+        <button type="submit" class="btn">Analyse</button>
+      </form>
+      <p class="hint">Your Friend ID is on your profile in the Dota 2 client. Your match data has to be public: Settings → Options → Social → "Expose Public Match Data".</p>
+    </div>
+    <div class="band" id="poolOut" aria-live="polite"></div>
+  </section>
+
+  <!-- ABOUT -->
+  <section id="view-about" class="view" hidden>
+    <div class="band prose">
+      <h1>About Draftwise</h1>
+      <p>Draftwise is a free fan-made tool for Dota 2 ranked players. Hero statistics and item builds come from the public <a href="https://www.opendota.com">OpenDota</a> API and refresh once a day. Your hero pool is fetched live from OpenDota when you press Analyse; we don't store it.</p>
+      <h2>How the numbers work</h2>
+      <ul>
+        <li><b>Win rate</b>: wins ÷ games for that hero in public matches of the chosen rank, this patch.</li>
+        <li><b>Pick rate</b>: the share of matches the hero appears in. Heroes picked in under 0.4% of games are hidden because their numbers are too noisy.</li>
+        <li><b>Positions</b>: estimated from which lane a hero is played in and whether it's a support. A hero can appear in more than one position.</li>
+        <li><b>Item builds</b>: the items most often bought in each phase of the game in recent parsed matches.</li>
+        <li><b>Your hero pool</b>: win rates are adjusted toward 50% when you've played few games, so three lucky wins don't count as a best hero.</li>
+      </ul>
+      <p class="note">Dota 2 is a trademark of Valve Corporation. This site is not affiliated with or endorsed by Valve.</p>
+    </div>
+  </section>
+</main>
+
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <button class="close" id="sheetClose" aria-label="Close">×</button>
+    <div id="sheetBody"></div>
+  </div>
+</div>
+
+<footer class="foot band">Data: <a href="https://www.opendota.com">OpenDota</a>. Not affiliated with Valve.</footer>
+<script src="app.js"></script>
+</body>
+</html>
