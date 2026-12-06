@@ -42,7 +42,15 @@
       <div class="posgrid" id="posTabs" role="tablist" aria-label="Position"></div>
       <div class="toolbar">
         <div class="seg" id="brSeg" role="radiogroup" aria-label="Rank"></div>
-        <label class="filter"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="search" type="search" placeholder="Filter heroes" aria-label="Filter heroes"></label>
+        <div class="opts">
+          <label class="opt">Rank by
+            <select id="sortSel"><option value="score">Meta score</option><option value="wr">Win rate</option><option value="pr">Pick rate</option></select>
+          </label>
+          <label class="opt" title="Heroes picked less often than this are listed separately at the bottom. 0 = rank everyone.">Min. pick rate
+            <span class="numin"><input id="minPick" type="number" min="0" max="50" step="0.5" inputmode="decimal">%</span>
+          </label>
+          <label class="filter"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="search" type="search" placeholder="Filter heroes" aria-label="Filter heroes"></label>
+        </div>
       </div>
       <div class="podium" id="podium"></div>
       <ol class="herolist" id="heroList"></ol>
@@ -120,7 +128,8 @@
       <ul>
         <li><b>Positions</b>: STRATZ assigns each player in a match a position (1–5). A hero is listed in a role when at least 10% of its games are in that role.</li>
         <li><b>Win rate</b>: wins ÷ games for the hero in that role and rank bracket, in the last week.</li>
-        <li><b>Ranking</b>: heroes are ranked by win rate among those picked in at least 1% of games in that role. Rarely picked heroes are listed separately: they often have very high win rates because mostly specialists play them, which says little about how they'd do for you.</li>
+        <li><b>Meta score</b>: mixes win rate and pick rate. The win rate is first adjusted for sample size (pulled toward 50% as if the hero had 1,500 extra games at 50%), then the hero gets 1 point for each doubling of games compared with the role's typical hero. The result is scaled 0–100 within each role and rank. You can also rank by win rate or pick rate alone.</li>
+        <li><b>Minimum pick rate</b>: heroes picked in fewer games than this (1% by default, adjustable above the list) are shown separately. They often have very high win rates because mostly specialists play them, which says little about how they'd do for you.</li>
         <li><b>Item builds</b>: the finished items most often bought in that role, with the average minute they're completed. Starting items show what at least 30% of players buy.</li>
         <li><b>Skill builds</b>: rebuilt from the level each ability is first learned and the level it's maxed in that role. Talents show the share of players picking each side.</li>
         <li><b>Example matches</b>: recent high-rank games (mostly Divine and Immortal) that STRATZ has fully analysed, with each player's role, K/D/A, net worth and final items. Up to 5 wins and 5 losses per hero and role, refreshed daily. They show how the hero is played; the win rate itself comes from all games.</li>
