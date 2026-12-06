@@ -3,6 +3,7 @@
 A free Dota 2 site for ranked players:
 
 - **Meta by position:** the highest win-rate heroes for positions 1–5 in your rank, with item builds by game phase.
+- **Draft helper:** enter the enemy picks and get the best heroes for your position against that lineup, from about a million recent ranked games.
 - **My hero pool:** enter a Friend ID to see which heroes to keep, which to drop, and which meta heroes to try next (matched to the heroes you already play well).
 
 Data comes from the free [OpenDota API](https://docs.opendota.com/).
@@ -13,7 +14,8 @@ Data comes from the free [OpenDota API](https://docs.opendota.com/).
 |---|---|
 | `index.html`, `style.css`, `app.js` | The website. Plain HTML/CSS/JS, no build step. |
 | `scripts/build-data.mjs` | Downloads hero stats, lanes and item builds from OpenDota into `data/meta.json` (~6 min). |
-| `data/meta.json` | The meta snapshot the site reads. |
+| `scripts/build-matchups.mjs` | Counts hero-vs-hero results in ~1M recent ranked games into `data/matchups.json` (~1 min). |
+| `data/meta.json`, `data/matchups.json` | The data snapshots the site reads. |
 | `.github/workflows/update-data.yml` | Re-runs the build every day and commits the new data. |
 
 Meta data is built once a day rather than per visitor, so the site stays fast and under OpenDota's free limits. Hero pool analysis calls OpenDota live from the visitor's browser (3 requests per analysis).
@@ -30,6 +32,7 @@ To refresh the data:
 
 ```bash
 node scripts/build-data.mjs
+node scripts/build-matchups.mjs
 ```
 
 ## Put it online for free (GitHub Pages)
@@ -44,5 +47,5 @@ Netlify and Vercel work too: point them at the repo, with no build command and `
 ## Ideas for version 2
 
 - Exact positions and rank-filtered item builds from the STRATZ API (free token).
-- Draft helper: counters and item changes against the enemy lineup.
+- Draft helper: item changes against the enemy lineup, and ally synergy.
 - Matchup data for "Try next" suggestions.

@@ -15,6 +15,7 @@
   <a class="brand" href="#meta"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 29 9v14L16 30 3 23V9z" fill="var(--red)"/><path d="M10 21 21 10M14 22l8-8" stroke="var(--bg)" stroke-width="2.6" stroke-linecap="round"/></svg>Draftwise</a>
   <nav>
     <a href="#meta" data-view="meta">Meta by position</a>
+    <a href="#draft" data-view="draft">Draft helper</a>
     <a href="#pool" data-view="pool">My hero pool</a>
     <a href="#about" data-view="about">About</a>
   </nav>
@@ -72,6 +73,43 @@
     <div class="band" id="poolOut" aria-live="polite"></div>
   </section>
 
+  <!-- DRAFT -->
+  <section id="view-draft" class="view" hidden>
+    <div class="band hero-band">
+      <div class="intro">
+        <h1>Counter their draft</h1>
+        <p class="lede">Add the enemy heroes as they're picked. We rank the best heroes for your position against that lineup, using over a million recent ranked games.</p>
+        <p class="stamp" id="muStamp">Loading matchup data…</p>
+      </div>
+      <div class="controls">
+        <div class="tabs" role="tablist" aria-label="Your position" id="draftPos"></div>
+        <label class="field">Your rank
+          <select id="draftRank"></select>
+        </label>
+      </div>
+    </div>
+    <div class="band">
+      <div class="board">
+        <div class="side enemy"><h3>Enemy team</h3><div class="slots" id="enemySlots"></div></div>
+        <div class="side ally"><h3>Your team</h3><div class="slots" id="allySlots"></div></div>
+        <button class="btn ghost" id="draftReset" type="button">Clear draft</button>
+      </div>
+      <div class="draftgrid">
+        <div class="picker card">
+          <div class="pickhead">
+            <div class="seg" role="radiogroup" aria-label="Add heroes to">
+              <button type="button" data-side="enemy" aria-checked="true" role="radio">Add to enemy</button>
+              <button type="button" data-side="ally" aria-checked="false" role="radio">Add to your team</button>
+            </div>
+            <input id="pickSearch" type="search" placeholder="Find a hero" aria-label="Find a hero">
+          </div>
+          <div class="pickgrid" id="pickGrid"></div>
+        </div>
+        <div class="card" id="draftOut" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
   <!-- ABOUT -->
   <section id="view-about" class="view" hidden>
     <div class="band prose">
@@ -83,6 +121,7 @@
         <li><b>Pick rate</b>: the share of matches the hero appears in. Heroes picked in under 0.4% of games are hidden because their numbers are too noisy.</li>
         <li><b>Positions</b>: estimated from which lane a hero is played in and whether it's a support. A hero can appear in more than one position.</li>
         <li><b>Item builds</b>: the items most often bought in each phase of the game in recent parsed matches.</li>
+        <li><b>Draft helper</b>: for every pair of heroes we count how often one beats the other in about a million recent public ranked All Pick games, then compare that with what their overall win rates predict. The difference is the matchup edge. Edges from fewer games are scaled down.</li>
         <li><b>Your hero pool</b>: win rates are adjusted toward 50% when you've played few games, so three lucky wins don't count as a best hero.</li>
       </ul>
       <p class="note">Dota 2 is a trademark of Valve Corporation. This site is not affiliated with or endorsed by Valve.</p>

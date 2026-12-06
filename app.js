@@ -238,12 +238,106 @@ function renderPool(player, heroes, matches, days, ranked) {
     <p class="note">Positions are estimated from the lane you played and the hero. Your win rates are adjusted toward 50% when you have few games.</p>`;
 }
 
+/* ---------- draft helper ---------- */
+const draft = { pos: state.pos, enemy: [], ally: [], side: "enemy", q: "" };
+let MU = null, muIx = {}, muBase = [], muLoading = null;
+function loadMU() {
+  if (muLoading) return muLoading;
+  muLoading = fetch("data/matchups.json")
+    .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then((d) => {
+      MU = d;
+      d.ids.forEach((id, i) => (muIx[id] = i));
+      muBase = d.g.map((row, i) => { const g = row.reduce((a, b) => a + b, 0); return g ? d.w[i].reduce((a, b) => a + b, 0) / g : 0.5; });
+      $("#muStamp").textContent = `Matchups from ${d.matches.toLocaleString()} ranked games · updated ${new Date(d.generated).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
+      renderDraft();
+    })
+    .catch(() => { muLoading = null; $("#muStamp").textContent = "Couldn't load matchup data. Refresh the page to try again."; });
+  return muLoading;
+}
+// How much better hero a does against b than their overall win rates predict, scaled down for small samples.
+function edge(a, b) {
+  const i = muIx[a], j = muIx[b];
+  if (i === undefined || j === undefined) return 0;
+  const g = MU.g[i][j];
+  if (!g) return 0;
+  const raw = MU.w[i][j] / g - (muBase[i] - muBase[j] + 0.5);
+  return raw * (g / (g + 300));
+}
+function renderDraftTabs() {
+  $("#draftPos").innerHTML = POS.map((p) =>
+    `<button class="tab" role="tab" data-dpos="${p.n}" aria-selected="${p.n === draft.pos}">${esc(p.name)}<small>${esc(p.sub)}</small></button>`
+  ).join("");
+}
+function renderSlots() {
+  const slot = (id, side) => {
+    const h = id && byId[id];
+    return h
+      ? `<button class="slot filled" data-remove="${side}:${h.id}" aria-label="Remove ${esc(h.name)}"><img src="${esc(img(h.img))}" alt=""><span>${esc(h.name)}</span></button>`
+      : `<div class="slot" aria-hidden="true"></div>`;
+  };
+  $("#enemySlots").innerHTML = [0, 1, 2, 3, 4].map((i) => slot(draft.enemy[i], "enemy")).join("");
+  $("#allySlots").innerHTML = [0, 1, 2, 3].map((i) => slot(draft.ally[i], "ally")).join("") + `<div class="slot" style="border-color:var(--red)" title="You"></div>`;
+}
+function renderPicker() {
+  if (!META) return;
+  const q = draft.q.trim().toLowerCase();
+  const taken = new Set([...draft.enemy, ...draft.ally]);
+  const list = META.heroes.filter((h) => !q || h.name.toLowerCase().includes(q) || (h.name.match(/\b\w/g) || []).join("").toLowerCase() === q);
+  $("#pickGrid").innerHTML = list.length
+    ? list.map((h) => `<button class="pick${taken.has(h.id) ? " taken" : ""}" data-pick="${h.id}"${taken.has(h.id) ? ' aria-disabled="true"' : ""}><img src="${esc(img(h.img))}" alt="" loading="lazy">${esc(h.name)}</button>`).join("")
+    : `<p class="empty" style="grid-column:1/-1">No hero called "${esc(draft.q)}".</p>`;
+}
+function renderDraft() {
+  renderSlots();
+  renderPicker();
+  const out = $("#draftOut");
+  if (!META) return;
+  const p = POS[draft.pos - 1];
+  const b = state.rank;
+  if (!MU) { out.innerHTML = `<p class="loading">Loading matchup data…</p>`; return; }
+  const taken = new Set([...draft.enemy, ...draft.ally]);
+  const cands = metaList(draft.pos, b).filter((x) => !taken.has(x.h.id)).map((x) => {
+    const edges = draft.enemy.map((e) => ({ e, v: edge(x.h.id, e) }));
+    const total = edges.reduce((s2, x2) => s2 + x2.v, 0);
+    return { ...x, edges, total, score: x.wr + total };
+  }).sort((a, c) => c.score - a.score);
+  const row = (x) => {
+    const chips = x.edges.slice().sort((a, c) => Math.abs(c.v) - Math.abs(a.v)).map(({ e, v }) =>
+      `<span class="edge ${v >= 0.005 ? "good" : v <= -0.005 ? "bad" : ""}">${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)} vs ${esc(byId[e].name)}</span>`).join("");
+    return `<li><button data-hero="${x.h.id}"><img src="${esc(img(x.h.img))}" alt="" loading="lazy"><span><b>${esc(x.h.name)}</b>${chips ? `<span class="edges">${chips}</span>` : `<small>${esc(x.h.roles.slice(0, 3).join(" · "))}</small>`}</span><span class="num">${pct(x.score)}<small>${draft.enemy.length ? "expected" : "win rate"}</small></span></button></li>`;
+  };
+  const best = cands.slice(0, 8);
+  const worst = draft.enemy.length ? cands.slice().sort((a, c) => a.total - c.total).slice(0, 3) : [];
+  out.innerHTML = `
+    <h2>Best ${esc(p.name)} picks</h2>
+    <p class="note">${draft.enemy.length
+      ? `Against ${draft.enemy.map((e) => esc(byId[e].name)).join(", ")} at ${esc(RANKS[b - 1])}. Expected win rate is the hero's win rate at your rank plus its matchup edge against each enemy, in percentage points.`
+      : `Add enemy heroes to see counter-picks. Until then, these are the strongest ${esc(p.name.toLowerCase())} heroes at ${esc(RANKS[b - 1])}.`}</p>
+    <ul class="mini">${best.map(row).join("") || `<li class="empty">No heroes left for this position.</li>`}</ul>
+    ${worst.length ? `<h3>Avoid</h3><ul class="mini">${worst.map(row).join("")}</ul>` : ""}`;
+}
+function addPick(id) {
+  const list = draft[draft.side];
+  const max = draft.side === "enemy" ? 5 : 4;
+  if (draft.enemy.includes(id) || draft.ally.includes(id) || list.length >= max) return;
+  list.push(id);
+  if (draft.side === "enemy" && draft.enemy.length === 5 && draft.ally.length < 4) setSide("ally");
+  draft.q = ""; $("#pickSearch").value = "";
+  renderDraft();
+}
+function setSide(side) {
+  draft.side = side;
+  document.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.side === side)));
+}
+
 /* ---------- routing and events ---------- */
 function route() {
-  const v = ["meta", "pool", "about"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "meta";
+  const v = ["meta", "pool", "draft", "about"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "meta";
   document.querySelectorAll(".view").forEach((s) => (s.hidden = s.id !== "view-" + v));
   document.querySelectorAll("nav a").forEach((a) => (a.dataset.view === v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   closeSheet();
+  if (v === "draft") { loadMU(); renderDraft(); }
 }
 
 $("#rank").innerHTML = RANKS.map((r, i) => `<option value="${i + 1}"${i + 1 === state.rank ? " selected" : ""}>${r}</option>`).join("");
@@ -261,6 +355,29 @@ $("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") clos
 $("#sheetClose").addEventListener("click", closeSheet);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
 $("#poolForm").addEventListener("submit", analyse);
+$("#draftRank").innerHTML = $("#rank").innerHTML;
+renderDraftTabs();
+$("#draftPos").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-dpos]"); if (!t) return;
+  draft.pos = Number(t.dataset.dpos); renderDraftTabs(); renderDraft();
+});
+$("#draftRank").addEventListener("change", (e) => { state.rank = Number(e.target.value); $("#rank").value = e.target.value; store.set("rank", state.rank); renderMeta(); renderDraft(); });
+$("#rank").addEventListener("change", (e) => { $("#draftRank").value = e.target.value; });
+$("#pickGrid").addEventListener("click", (e) => { const t = e.target.closest("[data-pick]"); if (t) addPick(Number(t.dataset.pick)); });
+$("#pickSearch").addEventListener("input", (e) => { draft.q = e.target.value; renderPicker(); });
+$("#pickSearch").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  const first = $("#pickGrid .pick:not(.taken)"); if (first) addPick(Number(first.dataset.pick));
+});
+document.querySelector(".seg").addEventListener("click", (e) => { const t = e.target.closest("[data-side]"); if (t) setSide(t.dataset.side); });
+document.querySelector(".board").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-remove]"); if (!t) return;
+  const [side, id] = t.dataset.remove.split(":");
+  draft[side] = draft[side].filter((x) => x !== Number(id));
+  renderDraft();
+});
+$("#draftReset").addEventListener("click", () => { draft.enemy = []; draft.ally = []; setSide("enemy"); renderDraft(); });
 $("#pid").value = store.get("pid", "");
 window.addEventListener("hashchange", route);
 route();
@@ -274,6 +391,7 @@ fetch("data/meta.json")
     const when = new Date(d.generated);
     $("#stamp").textContent = `Patch ${d.patch} · ${d.heroes.length} heroes · updated ${when.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
     renderMeta();
+    if (location.hash === "#draft") renderDraft();
   })
   .catch(() => { $("#stamp").textContent = "Couldn't load meta data. Refresh the page to try again."; });
 }
