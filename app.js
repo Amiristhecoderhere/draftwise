@@ -194,7 +194,7 @@ function renderHero(slug, p) {
       </div>
       <div class="hgrid">
         <div>
-          <section class="panel"><h2>Item build</h2><p class="note">Finished items most bought as ${esc(POS[p - 1].name.toLowerCase())}, with the average minute they're completed. Hover an item for details.</p><div class="timeline">${phases}</div></section>
+          <section class="panel"><h2>Item build</h2><p class="note">Finished items most bought as ${esc(POS[p - 1].name.toLowerCase())}, with the average minute they're completed. Hover or tap an item or spell to see what it does.</p><div class="timeline">${phases}</div></section>
           <section class="panel"><h2>Starting items</h2><p class="note">Bought by at least 30% of players in this role.</p><div class="icons">${s.start.map(([id, q, pc]) => itemIcon(id, { qty: q, pctV: pc })).join("") || '<span class="note">No data</span>'}</div></section>
           <section class="panel"><h2>Skill build</h2><p class="note">The usual order for ${esc(POS[p - 1].name.toLowerCase())}, levels 1–18.</p>${skills}</section>
         </div>
@@ -519,10 +519,14 @@ function place(t) {
   if (top + h > innerHeight - 8) top = Math.max(8, innerHeight - h - 8); // else as much as fits on screen
   tip.style.top = top + "px";
 }
+// Phones and tablets have no hover: there a tap opens the tooltip, and a second tap (or a tap elsewhere) closes it.
+let pointer = "mouse";
+addEventListener("pointerdown", (e) => { pointer = e.pointerType || "mouse"; }, { capture: true, passive: true });
 function showTip(e) {
+  if (e.type === "mouseover" && pointer !== "mouse") return;
   const t = e.target.closest("[data-tip]"), tip = $("#tip");
   if (!t) { tip.hidden = true; tipTarget = null; return; }
-  if (t === tipTarget && !tip.hidden) return;
+  if (t === tipTarget && !tip.hidden) { if (e.type === "click") { tip.hidden = true; tipTarget = null; } return; }
   tipTarget = t;
   if ((t.dataset.item || t.dataset.abil) && !TIPS) loadTips();
   tip.hidden = false;
@@ -594,6 +598,11 @@ document.addEventListener("keydown", (e) => {
 });
 document.addEventListener("mouseover", showTip);
 document.addEventListener("focusin", showTip);
+document.addEventListener("click", (e) => {
+  if (pointer === "mouse") return;
+  if (e.target.closest("[data-tip]")?.closest("summary")) e.preventDefault(); // tapping an item in a match row shouldn't also open the scoreboard
+  showTip(e);
+});
 addEventListener("scroll", () => { $("#tip").hidden = true; }, { passive: true });
 addEventListener("hashchange", route);
 route();

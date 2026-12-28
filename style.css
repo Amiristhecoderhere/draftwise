@@ -376,3 +376,5 @@ kbd{font:600 12px "Chakra Petch",sans-serif;padding:2px 7px;border-radius:6px;bo
 .tip .textra{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);color:var(--mute);font-size:12px}
 .abchip{display:inline-flex;align-items:center;gap:6px;cursor:help}
 .sgrid .ab{cursor:help}
+/* touch screens: iOS only sends taps to elements that look clickable */
+@media (hover:none){[data-tip]{cursor:pointer;-webkit-tap-highlight-color:transparent}}
