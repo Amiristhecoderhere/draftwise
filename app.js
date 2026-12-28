@@ -93,7 +93,7 @@ function itemIcon(id, { qty, pctV, min } = {}) {
   const it = META.items[id];
   if (!it) return "";
   const extra = [pctV != null ? `bought in ${pctV}% of games` : "", min != null ? `average ${min} min` : ""].filter(Boolean).join(" · ");
-  return `<span class="it" data-tip="${itemTip(it, extra)}">${min != null ? `<span class="min">${min}'</span>` : ""}<img src="${esc(img(it.img))}" alt="${esc(it.name)}" loading="lazy">${qty > 1 ? `<span class="qty">×${qty}</span>` : ""}${pctV != null ? `<span class="pct">${pctV}%</span>` : ""}</span>`;
+  return `<span class="it" data-item="${esc(id)}" data-tip="${itemTip(it, extra)}">${min != null ? `<span class="min">${min}'</span>` : ""}<img src="${esc(img(it.img))}" alt="${esc(it.name)}" loading="lazy">${qty > 1 ? `<span class="qty">×${qty}</span>` : ""}${pctV != null ? `<span class="pct">${pctV}%</span>` : ""}</span>`;
 }
 
 /* ---------- meta view ---------- */
@@ -155,17 +155,19 @@ function renderHero(slug, p) {
   }).join("");
 
   const ab = (id) => META.abilities[id] || { name: "Unknown", img: null };
+  const abTip = (a) => `data-abil="${esc(a)}" data-tip="${esc(ab(a).name)}||"`;
+  const abChip = (a) => `<span class="abchip" ${abTip(a)}>${ab(a).img ? `<img src="${esc(img(ab(a).img))}" alt="">` : ""} ${esc(ab(a).name)}</span>`;
   let skills;
   if (s.skills) {
     const ult = s.skills[5];
     const rows = [...s.prio.filter((a) => a !== ult), ult].filter(Boolean);
     const head = `<span></span>${Array.from({ length: 18 }, (_, i) => `<span class="lv">${i + 1}</span>`).join("")}`;
-    const body = rows.map((a) => `<span class="ab">${ab(a).img ? `<img src="${esc(img(ab(a).img))}" alt="">` : ""}${esc(ab(a).name)}</span>${s.skills.map((x, i) => `<span class="c${x === a ? " on" : ""}" style="--i:${i}">${x === a ? i + 1 : ""}</span>`).join("")}`).join("")
+    const body = rows.map((a) => `<span class="ab" ${abTip(a)}>${ab(a).img ? `<img src="${esc(img(ab(a).img))}" alt="">` : ""}${esc(ab(a).name)}</span>${s.skills.map((x, i) => `<span class="c${x === a ? " on" : ""}" style="--i:${i}">${x === a ? i + 1 : ""}</span>`).join("")}`).join("")
       + `<span class="ab">Talent</span>${s.skills.map((x) => `<span class="c${x === -1 ? " tal" : ""}" ${x === -1 ? 'title="Talent"' : ""}></span>`).join("")}`;
     skills = `<div class="skills"><div class="sgrid">${head}${body}</div></div>
-      <p class="prio">Max order: ${s.prio.filter((a) => a !== ult).map((a) => `${ab(a).img ? `<img src="${esc(img(ab(a).img))}" alt="">` : ""} ${esc(ab(a).name)}`).join(" <span>›</span> ")}</p>`;
+      <p class="prio">Max order: ${s.prio.filter((a) => a !== ult).map(abChip).join(" <span>›</span> ")}</p>`;
   } else {
-    skills = `<p class="note">This hero doesn't follow a standard skill order. Most players level abilities in this priority:</p><p class="prio">${s.prio.map((a) => `${ab(a).img ? `<img src="${esc(img(ab(a).img))}" alt="">` : ""} ${esc(ab(a).name)}`).join(" <span>›</span> ")}</p>`;
+    skills = `<p class="note">This hero doesn't follow a standard skill order. Most players level abilities in this priority:</p><p class="prio">${s.prio.map(abChip).join(" <span>›</span> ")}</p>`;
   }
   const talents = s.talents.map((t, i) => t ? { t, lv: [10, 15, 20, 25][i] } : null).filter(Boolean).reverse().map(({ t: [a, b, pa], lv }) =>
     { const known = pa > 0 && pa < 100; // 0 or 100 means one talent is missing from the data
@@ -480,15 +482,51 @@ function renderPalette() {
 function pickPalette(i) { const h = palList[i]; if (h) { closePalette(); location.hash = heroUrl(h); } }
 
 /* ---------- tooltip ---------- */
+// Item and ability descriptions (data/tips.json) load on the first hover.
+let TIPS = null, tipsLoading = null, tipTarget = null;
+function loadTips() {
+  tipsLoading ||= fetch("data/tips.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then((d) => { TIPS = d; if (tipTarget && !$("#tip").hidden) fillTip(tipTarget); })
+    .catch(() => { tipsLoading = null; });
+}
+const para = (t) => esc(t).replace(/\n/g, "<br>");
+const mcCd = (x) => (x.mc || x.cd) ? `<div class="tmc">${x.mc ? `<span class="mana">${esc(x.mc)} mana</span>` : ""}${x.cd ? `<span class="cd">${esc(x.cd)}s cooldown</span>` : ""}</div>` : "";
+function fillTip(t) {
+  const tip = $("#tip");
+  const [name, cost, extra] = t.dataset.tip.split("|");
+  const it = t.dataset.item && TIPS?.items[t.dataset.item];
+  const a = t.dataset.abil && TIPS?.abilities[t.dataset.abil];
+  let body = "";
+  if (it) {
+    if (it.s) body += `<ul class="tstats">${it.s.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    for (const [type, title, d] of it.ab || []) body += `<div class="tab"><em>${esc(type ? type[0].toUpperCase() + type.slice(1) : "")}${title ? `: ${esc(title)}` : ""}</em><p>${para(d)}</p></div>`;
+    body += mcCd(it);
+  } else if (a) {
+    if (a.i) body += `<p class="tinfo">${a.i.map(esc).join(" · ")}</p>`;
+    if (a.d) body += `<p>${para(a.d)}</p>`;
+    if (a.a) body += `<dl class="tattr">${a.a.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+    body += mcCd(a);
+  } else if ((t.dataset.item || t.dataset.abil) && !TIPS) body += `<p class="tinfo">Loading description…</p>`;
+  tip.classList.toggle("wide", !!body);
+  tip.innerHTML = `<div class="thead"><b>${esc(name)}</b>${cost ? `<span>${esc(cost)}</span>` : ""}</div>${body}${extra ? `<div class="textra">${esc(extra)}</div>` : ""}`;
+  place(t);
+}
+function place(t) {
+  const tip = $("#tip"), r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
+  let top = r.top - h - 8;                                   // above if it fits,
+  if (top < 8) top = r.bottom + 8;                           // else below,
+  if (top + h > innerHeight - 8) top = Math.max(8, innerHeight - h - 8); // else as much as fits on screen
+  tip.style.top = top + "px";
+}
 function showTip(e) {
   const t = e.target.closest("[data-tip]"), tip = $("#tip");
-  if (!t) { tip.hidden = true; return; }
-  const [name, cost, extra] = t.dataset.tip.split("|");
-  tip.innerHTML = `<b>${esc(name)}</b>${cost ? `<span>${esc(cost)}</span>` : ""}${extra ? `<div>${esc(extra)}</div>` : ""}`;
+  if (!t) { tip.hidden = true; tipTarget = null; return; }
+  if (t === tipTarget && !tip.hidden) return;
+  tipTarget = t;
+  if ((t.dataset.item || t.dataset.abil) && !TIPS) loadTips();
   tip.hidden = false;
-  const r = t.getBoundingClientRect(), w = tip.offsetWidth;
-  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
-  tip.style.top = (r.top - tip.offsetHeight - 8 < 8 ? r.bottom + 8 : r.top - tip.offsetHeight - 8) + "px";
+  fillTip(t);
 }
 
 /* ---------- routing ---------- */

@@ -356,3 +356,23 @@ kbd{font:600 12px "Chakra Petch",sans-serif;padding:2px 7px;border-radius:6px;bo
 .opt input{width:64px}
 .barwrap b{color:var(--ink)}
 @media (max-width:700px){.opts{width:100%}.opt{flex:1 1 auto;justify-content:space-between}}
+/* item and ability descriptions in the tooltip */
+.tip.wide{max-width:340px;padding:12px 14px}
+.tip .thead{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.tip .thead b{font-size:15px}
+.tip p{margin:8px 0 0;color:#d3d6dd}
+.tip .tinfo{color:var(--mute);font-size:12px}
+.tip .tstats{list-style:none;margin:8px 0 0;padding:0;color:var(--win);font-weight:600;font-size:12.5px}
+.tip .tab{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+.tip .tab em{font-style:normal;font-weight:700;color:var(--a2);font-size:12.5px}
+.tip .tab p{margin-top:4px}
+.tip .tattr{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:10px 0 0;font-size:12px}
+.tip .tattr dt{color:var(--mute)}
+.tip .tattr dd{margin:0;color:var(--ink);font-weight:600}
+.tip .tmc{display:flex;gap:14px;margin-top:10px;font-size:12px;font-weight:600}
+.tip .tmc span{font-family:Inter,sans-serif}
+.tip .tmc .mana{color:#60a5fa}
+.tip .tmc .cd{color:var(--mute)}
+.tip .textra{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);color:var(--mute);font-size:12px}
+.abchip{display:inline-flex;align-items:center;gap:6px;cursor:help}
+.sgrid .ab{cursor:help}
