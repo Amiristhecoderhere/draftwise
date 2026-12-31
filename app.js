@@ -194,7 +194,7 @@ function renderHero(slug, p) {
       </div>
       <div class="hgrid">
         <div>
-          <section class="panel"><h2>Item build</h2><p class="note">Finished items most bought as ${esc(POS[p - 1].name.toLowerCase())}, with the average minute they're completed. Hover or tap an item or spell to see what it does.</p><div class="timeline">${phases}</div></section>
+          <section class="panel"><h2>Item build</h2><p class="note">Finished items most bought as ${esc(POS[p - 1].name.toLowerCase())}, with the average minute they're completed. Hover or tap an item or spell to see what it does. <a href="${itemsUrl(h, p)}">Which items win most →</a></p><div class="timeline">${phases}</div></section>
           <section class="panel"><h2>Starting items</h2><p class="note">Bought by at least 30% of players in this role.</p><div class="icons">${s.start.map(([id, q, pc]) => itemIcon(id, { qty: q, pctV: pc })).join("") || '<span class="note">No data</span>'}</div></section>
           <section class="panel"><h2>Skill build</h2><p class="note">The usual order for ${esc(POS[p - 1].name.toLowerCase())}, levels 1–18.</p>${skills}</section>
         </div>
@@ -481,6 +481,94 @@ function renderPalette() {
 }
 function pickPalette(i) { const h = palList[i]; if (h) { closePalette(); location.hash = heroUrl(h); } }
 
+/* ---------- best items ---------- */
+// best: [itemId, % of games bought, average minute, games, wins, typical (median) minute, games on time, wins on time, expected wins]
+// expected wins = what the hero's other items finished at the same minutes win; the gain is wins above that, per game.
+const ITEM_K = 150; // small samples count for less, as if they had this many extra games at the expected rate
+const itemsUrl = (h, p) => `#items${h ? `-${h.slug}${p ? "-pos" + p : ""}` : ""}`;
+const istate = { pos: store.get("ipos", 1), q: "", sort: "edge" };
+let ITEMS = null, iLoading = null;
+const loadItems = () => (iLoading ||= fetch("data/items.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => { ITEMS = d; }).catch(() => { iLoading = null; }));
+const bestOf = (h, p) => ITEMS?.heroes[h.id]?.[p] || null;
+function bestItems(h, p) {
+  const s = h.p[p], best = bestOf(h, p);
+  if (!s || !best?.length) return { base: 0, list: [] };
+  const base = s.all[0] ? s.all[1] / s.all[0] : 0.5;
+  const list = best.filter(([id]) => META.items[id]).map(([id, pc, avg, m, w, med, mOn, wOn, exp]) => ({
+    id, pc, avg, m, w, med, wr: w / m, exp: exp / m,
+    edge: (w - exp) / (m + ITEM_K),
+    on: mOn ? wOn / mOn : null, mOn,
+    late: m - mOn ? (w - wOn) / (m - mOn) : null, mLate: m - mOn,
+  }));
+  return { base, list: list.sort((a, b) => b.edge - a.edge) };
+}
+const sign = (x, d = 1) => (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(d);
+function renderItems(slug, p) {
+  const head = $("#itemsHead"), body = $("#itemsBody");
+  if (!ITEMS) { body.innerHTML = `<div class="skeleton"></div><div class="skeleton"></div>`; loadItems().then(() => { if (ITEMS && location.hash.startsWith("#items")) renderItems(slug, p); }); return; }
+  const h = slug && bySlug[slug];
+  if (!h) {
+    head.hidden = false;
+    renderItemsOverview(body);
+    return;
+  }
+  if (!h.pos.includes(p) || !bestOf(h, p)) p = h.pos.find((q) => bestOf(h, q)?.length) || mainPos(h);
+  head.hidden = true;
+  document.title = `Best items for ${h.name} ${POS[p - 1].name} · Draftwise`;
+  const { base, list } = bestItems(h, p);
+  const rows = istate.sort === "edge" ? list : [...list].sort((a, b) => b.pc - a.pc);
+  const wrCell = (v, n) => v == null || n < 30 ? `<span class="na">–</span>` : `<b>${pct(v)}</b>`;
+  body.innerHTML = `
+    <div class="ihead">
+      <a class="back" href="#items">← All heroes</a>
+      <div class="ihero"><img src="${esc(img(h.img))}" alt=""><div><h1>Best items for ${esc(h.name)}</h1>
+        <p class="note">${esc(POS[p - 1].name)} · usual win rate in this role <b>${pct(base)}</b> · ${fmtN(h.p[p].all[0])} games this week, all ranks</p></div></div>
+      <div class="roletabs" role="tablist" aria-label="Role">${h.pos.filter((q) => bestOf(h, q)?.length).map((q) => `<a class="roletab" role="tab" href="${itemsUrl(h, q)}" aria-selected="${q === p}"><b>${esc(POS[q - 1].name)}</b><small>${pct(h.p[q].all[0] / (h.games || 1), 0)} of games</small></a>`).join("")}</div>
+    </div>
+    <section class="panel">
+      <div class="ibar"><p class="note"><b>Win rate gain</b>: how much more often ${esc(h.name)} wins with this item than with the other items players finish at the same minute. That's fairer than raw win rate, which favours anything bought in long or already-won games. "On time" means finished by the item's typical minute. Hover or tap an item to see what it does.</p>
+        <div class="seg" role="radiogroup" aria-label="Sort by" id="iSort"><button type="button" role="radio" data-isort="edge" aria-checked="${istate.sort === "edge"}">Biggest win rate gain</button><button type="button" role="radio" data-isort="pc" aria-checked="${istate.sort === "pc"}">Most bought</button></div></div>
+      ${rows.length ? `<div class="itable" role="table" aria-label="Items">
+        <div class="ith" role="row"><span role="columnheader">Item</span><span role="columnheader">Win rate gain</span><span role="columnheader">Win rate</span><span role="columnheader">Bought</span><span role="columnheader">On time</span><span role="columnheader">Late</span></div>
+        ${rows.map((x, i) => {
+          const w = Math.min(50, Math.abs(x.edge) / 0.15 * 50); // half the bar = 15 points
+          return `<div class="itr" role="row" style="--i:${i}">
+            <span class="icell" role="cell">${itemIcon(x.id)}<span><b>${esc(META.items[x.id].name)}</b><small>avg. ${x.avg} min · ${fmtN(x.m)} games</small></span></span>
+            <span class="ecell" role="cell"><span class="ebar"><i class="${x.edge >= 0 ? "gain" : "drop"}" data-w="${w.toFixed(1)}"></i></span><b class="${x.edge >= 0 ? "up" : "down"}">${sign(x.edge)}%</b></span>
+            <span role="cell" data-l="Win rate">${wrCell(x.wr, x.m)}</span>
+            <span role="cell" data-l="Bought">${x.pc}%</span>
+            <span role="cell" data-l="On time (≤${x.med} min)">${wrCell(x.on, x.mOn)}<small>≤ ${x.med} min</small></span>
+            <span role="cell" data-l="Late">${wrCell(x.late, x.mLate)}<small>after ${x.med} min</small></span>
+          </div>`;
+        }).join("")}</div>` : `<p class="note">Not enough item data for this role yet.</p>`}
+      <p class="note">Compare "on time" with "late" to see whether rushing an item pays off. Situational items such as Black King Bar or Glimmer Cape can score low because they're bought in harder games, not because they're bad buys. Win rates are from public games this week at all ranks, so treat small differences (a point or two) as noise. <a href="${heroUrl(h, p)}">Full ${esc(h.name)} build and skills →</a></p>
+    </section>`;
+  body.querySelectorAll(".ebar i[data-w]").forEach((i) => requestAnimationFrame(() => requestAnimationFrame(() => (i.style.width = i.dataset.w + "%"))));
+}
+function renderItemsOverview(body) {
+  const p = istate.pos, q = istate.q.trim().toLowerCase();
+  const heroes = metaList(p, 4).filter((x) => bestOf(x.h, p)?.length && (!q || x.h.name.toLowerCase().includes(q)));
+  body.innerHTML = `
+    <div class="posgrid" id="itemPos" role="tablist" aria-label="Position"></div>
+    <div class="toolbar"><p class="note">Top 4 items by win rate gain for each ${esc(POS[p - 1].name.toLowerCase())} hero, most popular heroes first. Click a hero for every item.</p>
+      <label class="filter"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="itemSearch" type="search" placeholder="Filter heroes" aria-label="Filter heroes" value="${esc(istate.q)}"></label></div>
+    <div class="icards">${heroes.map(({ h }, i) => {
+      const { base, list } = bestItems(h, p);
+      return `<a class="icard" href="${itemsUrl(h, p)}" style="--i:${Math.min(i, 20)}">
+        <span class="ich"><img src="${esc(img(h.img))}" alt="" loading="lazy"><span><b>${esc(h.name)}</b><small>${pct(base)} usual win rate</small></span></span>
+        <span class="icitems">${list.slice(0, 4).map((x) => `<span class="ici">${itemIcon(x.id)}<small class="${x.edge >= 0 ? "up" : "down"}">${sign(x.edge)}</small></span>`).join("")}</span></a>`;
+    }).join("") || `<p class="empty">No ${esc(POS[p - 1].name.toLowerCase())} heroes match "${esc(istate.q)}".</p>`}</div>`;
+  renderPosTabs($("#itemPos"), p, "data-ipos");
+  const inp = $("#itemSearch");
+  inp.oninput = () => { istate.q = inp.value; renderItemsOverview(body); const n = $("#itemSearch"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+}
+$("#itemsBody").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-ipos]");
+  if (t) { istate.pos = Number(t.dataset.ipos); store.set("ipos", istate.pos); renderItemsOverview($("#itemsBody")); return; }
+  const srt = e.target.closest("[data-isort]");
+  if (srt) { istate.sort = srt.dataset.isort; const m = location.hash.match(/^#items-(.+?)(?:-pos([1-5]))?$/); if (m) renderItems(m[1], Number(m[2])); }
+});
+
 /* ---------- tooltip ---------- */
 // Item and ability descriptions (data/tips.json) load on the first hover.
 let TIPS = null, tipsLoading = null, tipTarget = null;
@@ -534,11 +622,12 @@ function showTip(e) {
 }
 
 /* ---------- routing ---------- */
-let lastView = "";
+let lastView = "", lastHash = "";
 function route() {
   const hash = location.hash.slice(1);
   const hm = hash.match(/^hero-(.+?)(?:-pos([1-5]))?$/);
-  const v = hm ? "hero" : ["meta", "pool", "draft", "about"].includes(hash) ? hash : "meta";
+  const im = hash.match(/^items(?:-(.+?)(?:-pos([1-5]))?)?$/);
+  const v = hm ? "hero" : im ? "items" : ["meta", "pool", "draft", "about"].includes(hash) ? hash : "meta";
   const apply = () => {
     document.querySelectorAll(".view").forEach((s) => (s.hidden = s.id !== "view-" + v));
     document.querySelectorAll(".nav a").forEach((a) => (a.dataset.view === v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
@@ -546,12 +635,13 @@ function route() {
     if (!META) return;
     if (v === "hero") renderHero(hm[1], hm[2] ? Number(hm[2]) : null);
     if (v === "meta") renderMeta();
+    if (v === "items") renderItems(im[1] || null, im[2] ? Number(im[2]) : null);
     if (v === "draft") { loadMU().then(() => loadCounters()).then(renderDraft); renderDraft(); }
   };
   closePalette(); $("#tip").hidden = true;
   if (document.startViewTransition && !reduced && lastView) document.startViewTransition(apply); else apply();
-  if (lastView && (v === "hero" || v !== lastView)) scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
-  lastView = v;
+  if (lastView && (v === "hero" || v !== lastView || (v === "items" && hash !== lastHash))) scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  lastView = v; lastHash = hash;
 }
 
 /* ---------- events ---------- */

@@ -57,6 +57,8 @@ async function gql(query) {
 
 // ---------- items ----------
 const FINISHED_BASICS = new Set(["Blink Dagger", "Aghanim's Blessing", "Gem of True Sight", "Shadow Amulet", "Boots of Speed", "Magic Wand"]);
+// consumables and wards say nothing about which items win games
+const NOT_BEST = new Set(["Town Portal Scroll", "Observer Ward", "Sentry Ward", "Smoke of Deceit", "Dust of Appearance", "Tango", "Healing Salve", "Clarity", "Enchanted Mango", "Faerie Fire", "Ward Dispenser", "Tome of Knowledge", "Blood Grenade", "Healing Lotus", "Great Healing Lotus", "Greater Healing Lotus"]);
 const SKIP_ITEMS = new Set(["Town Portal Scroll", "Observer Ward", "Sentry Ward", "Smoke of Deceit", "Dust of Appearance", "Tango", "Healing Salve", "Clarity", "Enchanted Mango", "Faerie Fire", "Ward Dispenser", "Aghanim's Shard", "Tome of Knowledge", "Blood Grenade", "Bottle", "Healing Lotus", "Great Healing Lotus", "Greater Healing Lotus"]);
 
 // ---------- skill build ----------
@@ -127,6 +129,7 @@ for (const r of statRows) {
 
 // ---------- per hero builds ----------
 const heroes = [];
+const bestOut = {}; // heroId -> position -> item win data, written to data/items.json
 const usedItems = new Set();
 const usedAbilities = new Set();
 let n = 0;
@@ -141,7 +144,7 @@ for (const h of heroStats) {
     if (best) positions.push(best);
   }
   const fields = positions.map((p) => `
-    f${p}: itemFullPurchase(heroId:${h.id}, positionIds:[POSITION_${p}], matchLimit:5) { itemId time matchCount }
+    f${p}: itemFullPurchase(heroId:${h.id}, positionIds:[POSITION_${p}], matchLimit:5) { itemId time matchCount winCount }
     s${p}: itemStartingPurchase(heroId:${h.id}, positionIds:[POSITION_${p}]) { itemId instance matchCount }
     mn${p}: abilityMinLevel(heroId:${h.id}, positionIds:[POSITION_${p}]) { abilityId level matchCount }
     mx${p}: abilityMaxLevel(heroId:${h.id}, positionIds:[POSITION_${p}]) { abilityId level matchCount }
@@ -181,6 +184,36 @@ for (const h of heroStats) {
     for (const x of bought) for (const c of itemById[x.id].components || []) (partOf[c] ||= []).push(x.pct);
     bought = bought.filter((x) => !(partOf[itemById[x.id].key] || []).some((parent) => parent >= 0.6 * pctByKey[itemById[x.id].key]));
     const items = bought.sort((a, b) => b.pct - a.pct).slice(0, 18).map((x) => [x.id, Math.round(x.pct * 100), Math.round(x.t)]);
+    // best items: buys and wins per item, split at the item's median finishing minute (on time vs late).
+    // Whoever finishes any item wins more often than average (they lasted long enough, or were ahead), so each item is
+    // compared with the hero's other items finished at the same minute: "expected" wins = buys at each minute × the
+    // win rate of all of this hero's item buys at that minute.
+    const byItem = {};
+    for (const r of d[`f${p}`] || []) {
+      const it = itemById[r.itemId];
+      if (!it || NOT_BEST.has(it.dname) || !(it.created || FINISHED_BASICS.has(it.dname) || it.cost >= 1000)) continue;
+      (byItem[r.itemId] ||= []).push(r);
+    }
+    const atMin = {}; let allM = 0, allW = 0;
+    for (const rows of Object.values(byItem)) for (const r of rows) {
+      const a = (atMin[r.time] ||= [0, 0]); a[0] += r.matchCount; a[1] += r.winCount || 0; allM += r.matchCount; allW += r.winCount || 0;
+    }
+    const minuteWr = (t) => { const [m, w] = atMin[t] || [0, 0]; return (w + 100 * (allW / (allM || 1))) / (m + 100); }; // thin minutes lean on the overall rate
+    const best = [];
+    for (const [id, rows] of Object.entries(byItem)) {
+      const m = rows.reduce((a, r) => a + r.matchCount, 0), w = rows.reduce((a, r) => a + (r.winCount || 0), 0);
+      if (m / games < 0.03 || m < 60) continue;
+      rows.sort((a, b) => a.time - b.time);
+      let acc = 0, med = rows.at(-1).time;
+      for (const r of rows) { acc += r.matchCount; if (acc >= m / 2) { med = r.time; break; } }
+      const on = rows.filter((r) => r.time <= med);
+      const mOn = on.reduce((a, r) => a + r.matchCount, 0), wOn = on.reduce((a, r) => a + (r.winCount || 0), 0);
+      const avg = rows.reduce((a, r) => a + r.time * r.matchCount, 0) / m;
+      const exp = rows.reduce((a, r) => a + r.matchCount * minuteWr(r.time), 0);
+      best.push([Number(id), Math.round(Math.min(1, m / games) * 100), Math.round(avg), m, w, med, mOn, wOn, Math.round(exp * 10) / 10]);
+      usedItems.add(Number(id));
+    }
+    best.sort((a, b) => b[3] - a[3]);
     // skills
     const minLv = {}, maxLv = {};
     for (const r of d[`mn${p}`] || []) ((minLv[r.abilityId] ||= {})[r.level] = r.matchCount);
@@ -200,6 +233,7 @@ for (const h of heroStats) {
     [...startList.map((x) => x[0]), ...items.map((x) => x[0])].forEach((id) => usedItems.add(id));
     learnable.forEach((id) => usedAbilities.add(id));
     talents.forEach((t) => t && (usedAbilities.add(t[0]), usedAbilities.add(t[1])));
+    if (best.length) (bestOut[h.id] ||= {})[p] = best.slice(0, 24);
     byPos[p] = { all: st[p].all, br: st[p].br, start: startList, items, skills: sb?.seq || null, prio: sb?.prio || learnable, talents };
   }
   heroes.push({
@@ -243,4 +277,6 @@ const out = {
   abilities,
 };
 await writeFile(new URL("../data/meta.json", import.meta.url), JSON.stringify(out));
+// item win rates live in their own file, loaded only by the Best items page
+await writeFile(new URL("../data/items.json", import.meta.url), JSON.stringify({ generated: out.generated, heroes: bestOut }));
 console.log(`\nWrote data/meta.json: ${heroes.length} heroes, patch ${out.patch}`);
