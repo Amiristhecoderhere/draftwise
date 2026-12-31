@@ -29,13 +29,15 @@ async function gql(query) {
 const meta = JSON.parse(await readFile(new URL("../data/meta.json", import.meta.url), "utf8"));
 const MATCH_FIELDS = "id didRadiantWin durationSeconds startDateTime rank players { heroId isRadiant position kills deaths assists networth level item0Id item1Id item2Id item3Id item4Id item5Id neutral0Id }";
 const matches = {};
-let n = 0;
+let n = 0, skipped = 0;
 for (const h of meta.heroes) {
   n++;
   // STRATZ caps query complexity, so at most two positions per request
   for (const group of [[1, 2], [3, 4], [5]]) {
     const fields = group.map((p) => `p${p}: guide(heroId:${h.id}, positionId:POSITION_${p}, take:10) { guides { match { ${MATCH_FIELDS} } } }`).join(" ");
-    const d = await gql(`{ heroStats { ${fields} } }`);
+    let d;
+    try { d = await gql(`{ heroStats { ${fields} } }`); }
+    catch (e) { console.log(`\n${h.name} positions ${group.join(",")} skipped: ${e.message}`); skipped++; continue; } // one bad game on STRATZ's side shouldn't stop the whole update
     for (const list of Object.values(d.heroStats || {})) for (const g of list || []) for (const x of g.guides || []) {
       const m = x.match;
       if (m?.players?.length === 10) matches[m.id] = m;
