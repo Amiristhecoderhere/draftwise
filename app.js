@@ -192,6 +192,7 @@ function renderHero(slug, p) {
         <div class="tile"><b data-count="${(share * 100).toFixed(1)}" data-dec="0" data-suf="%">0%</b><span>of ${esc(h.name)}'s games are in this role</span></div>
         <div class="tile"><b>${pp >= 10 ? pct(pw / pp, 0) : "–"}</b><span>${pp >= 10 ? `pro win rate · ${pp} picks, ${pb} bans` : `pro games: ${pp} picks, ${pb} bans`}</span></div>
       </div>
+      <section class="panel play" id="heroPlay"><h2>How to play ${esc(h.name)} as ${esc(POS[p - 1].name.toLowerCase())}</h2><div class="skeleton"></div></section>
       <div class="hgrid">
         <div>
           <section class="panel"><h2>Item build</h2><p class="note">Finished items most bought as ${esc(POS[p - 1].name.toLowerCase())}, with the average minute they're completed. Hover or tap an item or spell to see what it does. <a href="${itemsUrl(h, p)}">Which items win most →</a></p><div class="timeline">${phases}</div></section>
@@ -208,6 +209,7 @@ function renderHero(slug, p) {
     </div>`;
   countUp(el);
   Promise.all([loadMU(), loadCounters()]).then(() => renderHeroExtras(h, p));
+  Promise.all([loadMU(), loadLanes(), loadItems()]).then(() => renderPlay(h, p));
   exSide = 0;
   loadMatches().then(() => renderMatches(h, p));
 }
@@ -225,6 +227,7 @@ function ago(t) {
 }
 const tierName = (r) => (r ? `${RANKS[Math.min(8, Math.floor(r / 10)) - 1] || ""} ${r % 10 || ""}`.trim() : "Ranked");
 function renderMatches(h, p) {
+  if (!location.hash.startsWith(`#hero-${h.slug}`)) return; // the user moved on before the data arrived
   const el = $("#heroMatches");
   if (!el) return;
   const ex = MATCHES?.heroes?.[h.id]?.[p];
@@ -261,7 +264,7 @@ function renderMatches(h, p) {
 }
 function renderHeroExtras(h, p) {
   const mu = $("#heroMU"), ct = $("#heroCounter");
-  if (!mu || !MU) return;
+  if (!mu || !MU || !location.hash.startsWith(`#hero-${h.slug}`)) return;
   const rows = META.heroes.filter((o) => o.id !== h.id).map((o) => ({ o, v: edge(h.id, o.id) }));
   rows.sort((a, b) => b.v - a.v);
   const li = ({ o, v }) => `<li><a href="${heroUrl(o)}"><img src="${esc(img(o.img))}" alt="" loading="lazy"><span><b>${esc(o.name)}</b></span><span class="v ${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}</span></a></li>`;
@@ -480,6 +483,103 @@ function renderPalette() {
   $("#paletteList [aria-selected=true]")?.scrollIntoView({ block: "nearest" });
 }
 function pickPalette(i) { const h = palList[i]; if (h) { closePalette(); location.hash = heroUrl(h); } }
+
+/* ---------- how to play ---------- */
+// Worked out from data: win rate by game length (matchups.json), lane results (lanes.json), item timings (items.json).
+let LANES = null, lLoading = null;
+const loadLanes = () => (lLoading ||= fetch("data/lanes.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => { LANES = d; }).catch(() => { lLoading = null; }));
+function powerCurve(h) {
+  const i = muIx[h.id];
+  if (!MU?.dur || i === undefined) return null;
+  const edges = MU.durBins, bins = MU.dur[i] || [];
+  const label = (k) => (k === 0 ? `under ${edges[0]}` : k === edges.length ? `${edges.at(-1)}+` : `${edges[k - 1]}–${edges[k]}`);
+  const pts = bins.map(([g, w], k) => ({ k, g, wr: g ? w / g : null, label: label(k) })).filter((x) => x.g >= 200);
+  if (pts.length < 4) return null;
+  const avg = (xs) => { const g = xs.reduce((a, x) => a + x.g, 0); return g ? xs.reduce((a, x) => a + x.wr * x.g, 0) / g : null; };
+  const early = avg(pts.filter((x) => x.k <= 2)), late = avg(pts.filter((x) => x.k >= 5));
+  const best = pts.reduce((a, x) => (x.wr > a.wr ? x : a));
+  return { pts, early, late, best };
+}
+function curveSvg(c) {
+  const W = 420, H = 170, L = 36, R = 10, T = 12, B = 30;
+  const wrs = c.pts.map((x) => x.wr);
+  const lo = Math.min(0.46, ...wrs) - 0.01, hi = Math.max(0.54, ...wrs) + 0.01;
+  const n = c.pts.length;
+  const X = (j) => L + (j / (n - 1)) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const ticks = [];
+  const step = hi - lo > 0.14 ? 0.05 : 0.02; // at most about 7 labels
+  for (let k = Math.ceil(lo / step); k * step <= hi + 1e-9; k++) ticks.push(Math.round(k * step * 100) / 100);
+  const d = c.pts.map((x, j) => `${j ? "L" : "M"}${X(j).toFixed(1)} ${Y(x.wr).toFixed(1)}`).join("");
+  return `<svg class="curve" viewBox="0 0 ${W} ${H}" role="img" aria-label="Win rate by game length">
+    ${ticks.map((v) => `<line class="${Math.abs(v - 0.5) < 1e-9 ? "mid" : "grid"}" x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="ytick" x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}">${Math.round(v * 100)}%</text>`).join("")}
+    <path class="line" d="${d}"/>
+    ${c.pts.map((x, j) => `<text class="xtick" x="${X(j).toFixed(1)}" y="${H - 10}">${esc(x.label.replace(" min", ""))}</text>
+      <circle class="dot${x === c.best ? " best" : ""}" cx="${X(j).toFixed(1)}" cy="${Y(x.wr).toFixed(1)}" r="${x === c.best ? 5.5 : 4}"/>
+      <rect class="hit" x="${(X(j) - (W - L - R) / (n - 1) / 2).toFixed(1)}" y="${T}" width="${((W - L - R) / (n - 1)).toFixed(1)}" height="${H - T - B}" data-tip="${esc(`${x.label} min||${pct(x.wr)} win rate · ${fmtN(x.g)} games`)}"/>`).join("")}
+  </svg>`;
+}
+function renderPlay(h, p) {
+  const el = $("#heroPlay");
+  if (!el || !location.hash.startsWith(`#hero-${h.slug}`)) return; // the user moved on before the data arrived
+  const role = POS[p - 1].name.toLowerCase();
+  const plan = [];
+  // power curve
+  const c = powerCurve(h);
+  let curveHtml = `<p class="note">Not enough games to draw a power curve.</p>`;
+  if (c) {
+    const diff = c.late != null && c.early != null ? c.late - c.early : 0;
+    const kind = diff <= -0.03 ? "early" : diff >= 0.03 ? "late" : "even";
+    const words = {
+      early: [`Strongest early: ${pct(c.early)} in games under 30 min, ${pct(c.late)} past 45.`, "Use your early power: fight, take towers and Roshan, and try to end before 35 minutes. Long games favour the enemy."],
+      late: [`Scales into the late game: ${pct(c.early)} in games under 30 min, ${pct(c.late)} past 45.`, "Don't force fights early. Farm safely and hit your item timings; your win rate climbs the longer the game goes."],
+      even: [`Even across game lengths: ${pct(c.early)} under 30 min, ${pct(c.late)} past 45. Best at ${c.best.label} min (${pct(c.best.wr)}).`, `No strong timing window: play to the lineup. Best results come in ${c.best.label} minute games.`],
+    }[kind];
+    plan.push(words[1]);
+    curveHtml = `<p class="sum">${esc(words[0])}</p>${curveSvg(c)}<p class="note">Win rate by game length, minutes. All of ${esc(h.name)}'s roles, ${fmtN(c.pts.reduce((a, x) => a + x.g, 0))} ranked games. Hover a point for details.</p>`;
+  }
+  // lane
+  const ln = LANES?.heroes[h.id]?.[p];
+  let laneHtml = `<p class="note">No lane data for this role yet.</p>`;
+  if (ln) {
+    const [m, w, l, dr, sw, sl] = ln.t;
+    const share = (x) => pct(x / m, 0);
+    const score = (w + dr / 2) / m;
+    const sup = p >= 4, mid = p === 2;
+    plan.push(score >= 0.53 ? (sup ? `Your lane usually goes well (${share(w)} won, ${share(l)} lost): harass, pull and look for early kills with your core.` : `You usually win your lane (${share(w)} won, ${share(l)} lost): play aggressively, deny and pressure the enemy ${mid ? "mid" : "laners"}.`)
+      : score <= 0.47 ? (sup ? `Your lane is often lost (${share(w)} won, ${share(l)} lost): play safe, keep your core alive and fed with regen, and stack or pull rather than trade.` : `A tough laner (${share(w)} won, ${share(l)} lost): play for safe last hits, keep regen, and ask ${mid ? "your supports to rotate" : "your support or mid"} for help.`)
+      : `Lanes are usually even (${share(w)} won, ${share(l)} lost): win them with good last-hitting and trading, not all-in fights.`);
+    const foe = ([id, n, lw, ll, ld, lsw, lsl], easy) => {
+      const o = byId[id]; if (!o) return "";
+      return `<li><a href="${heroUrl(o)}"><img src="${esc(img(o.img))}" alt="" loading="lazy"><span><b>${esc(o.name)}</b><small>won ${pct(lw / n, 0)} · lost ${pct(ll / n, 0)}${easy && lsw / n >= 0.1 ? ` · stomps ${pct(lsw / n, 0)}` : ""}${!easy && lsl / n >= 0.1 ? ` · stomped ${pct(lsl / n, 0)}` : ""}</small></span></a></li>`;
+    };
+    if (ln.hard[0] && byId[ln.hard[0][0]]) plan.push(`Hardest lane: ${byId[ln.hard[0][0]].name}${ln.hard[1] && byId[ln.hard[1][0]] ? ` and ${byId[ln.hard[1][0]].name}` : ""}. If you see them, expect a hard lane and plan for it in the draft.`);
+    laneHtml = `<div class="lanebar" role="img" aria-label="Lanes won ${share(w)}, drawn ${share(dr)}, lost ${share(l)}"><i class="w" style="flex:${w}"></i><i class="d" style="flex:${dr}"></i><i class="l" style="flex:${l}"></i></div>
+      <p class="lanekey"><span><i class="w"></i>Won ${share(w)}</span><span><i class="d"></i>Even ${share(dr)}</span><span><i class="l"></i>Lost ${share(l)}</span>${sw / m >= 0.05 || sl / m >= 0.05 ? `<span class="dim">stomps ${share(sw)} won · ${share(sl)} lost</span>` : ""}</p>
+      <div class="cols2"><div><h3 class="up">Easy lanes against</h3><ul class="mlist">${ln.easy.map((x) => foe(x, true)).join("") || '<li class="note">None stand out</li>'}</ul></div>
+      <div><h3 class="down">Hard lanes against</h3><ul class="mlist">${ln.hard.map((x) => foe(x, false)).join("") || '<li class="note">None stand out</li>'}</ul></div></div>
+      <p class="note">${esc(POS[p - 1].name)} lanes this week (${fmtN(m)} games), as rated by STRATZ at the end of the laning stage.</p>`;
+  }
+  // item timings: items that win clearly more when finished by their typical minute
+  const { list } = bestItems(h, p);
+  const rush = list.filter((x) => x.pc >= 8 && x.med <= 32 && x.mOn >= 100 && x.mLate >= 100 && x.on - x.late >= 0.03).sort((a, b) => (b.on - b.late) - (a.on - a.late)).slice(0, 4);
+  if (rush[0]) plan.push(`Rush ${META.items[rush[0].id].name}: ${pct(rush[0].on)} win rate when it's done by minute ${rush[0].med}, ${pct(rush[0].late)} after.`);
+  const timeHtml = rush.length ? `<ul class="rush">${rush.map((x) => `<li>${itemIcon(x.id)}<span><b>${esc(META.items[x.id].name)}</b><small>by ${x.med} min: <b>${pct(x.on)}</b> · later: ${pct(x.late)}</small></span></li>`).join("")}</ul>
+      <p class="note">Items whose win rate drops the most when finished late. <a href="${itemsUrl(h, p)}">All item win rates →</a></p>`
+    : `<p class="note">No common item here wins much more when rushed: follow the build at your own pace. <a href="${itemsUrl(h, p)}">All item win rates →</a></p>`;
+  // matchups to watch
+  if (MU) {
+    const worst = META.heroes.filter((o) => o.id !== h.id).map((o) => ({ o, v: edge(h.id, o.id) })).sort((a, b) => a.v - b.v).slice(0, 2).filter((x) => x.v < -0.01);
+    if (worst.length) plan.push(`Over a whole game, ${worst.map((x) => x.o.name).join(" and ")} ${worst.length > 1 ? "are the hardest matchups" : "is the hardest matchup"}: see the matchups and counter items below.`);
+  }
+  el.innerHTML = `<h2>How to play ${esc(h.name)} as ${esc(role)}</h2>
+    <p class="note">Worked out from this week's games: when ${esc(h.name)} wins, how its lanes go, and which items to rush.</p>
+    ${plan.length ? `<ol class="plan">${plan.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}
+    <div class="playgrid">
+      <div class="pcard"><h3>When ${esc(h.name)} is strongest</h3>${curveHtml}</div>
+      <div class="pcard"><h3>The lane</h3>${laneHtml}</div>
+      <div class="pcard"><h3>Item timings</h3>${timeHtml}</div>
+    </div>`;
+}
 
 /* ---------- best items ---------- */
 // best: [itemId, % of games bought, average minute, games, wins, typical (median) minute, games on time, wins on time, expected wins]

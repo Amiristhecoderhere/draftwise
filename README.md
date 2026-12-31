@@ -19,6 +19,7 @@ Data comes from the free [STRATZ API](https://stratz.com/api) (win rates, item a
 | `scripts/build-data.mjs` | Downloads per-position win rates, item builds, skill builds and talents from STRATZ (plus hero and item data from OpenDota) into `data/meta.json` (~5 min). |
 | `scripts/build-matchups.mjs` | Counts hero-vs-hero results in ~1M recent ranked games into `data/matchups.json` (~1 min). |
 | `scripts/build-matches.mjs` | Collects recent high-rank games STRATZ has analysed (its hero guides) and files every player's role, KDA, net worth and items by hero, win or loss, into `data/matches.json` (example wins and losses, ~5 min). |
+| `scripts/build-lanes.mjs` | Reads how each hero's lane goes against each enemy hero, per role, from STRATZ into `data/lanes.json` (overall lane record, easiest and hardest lane opponents; ~2 min). |
 | `scripts/build-tips.mjs` | Saves the in-game description of every item and ability the site shows (from OpenDota) into `data/tips.json`, for the hover tooltips (a few seconds). |
 | `data/counters.json` | Hand-written counter items by threat (illusions, healing, invisibility…). Edit it to change the draft helper's item advice. |
 | `data/meta.json`, `data/matchups.json` | The data snapshots the site reads. |
