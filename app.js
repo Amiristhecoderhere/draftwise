@@ -193,6 +193,7 @@ function renderHero(slug, p) {
         <div class="tile"><b>${pp >= 10 ? pct(pw / pp, 0) : "–"}</b><span>${pp >= 10 ? `pro win rate · ${pp} picks, ${pb} bans` : `pro games: ${pp} picks, ${pb} bans`}</span></div>
       </div>
       <section class="panel play" id="heroPlay"><h2>How to play ${esc(h.name)} as ${esc(POS[p - 1].name.toLowerCase())}</h2><div class="skeleton"></div></section>
+      <section class="panel versus" id="heroVs"><h2>Playing against…</h2><div class="skeleton"></div></section>
       <div class="hgrid">
         <div>
           <section class="panel"><h2>Item build</h2><p class="note">Finished items most bought as ${esc(POS[p - 1].name.toLowerCase())}, with the average minute they're completed. Hover or tap an item or spell to see what it does. <a href="${itemsUrl(h, p)}">Which items win most →</a></p><div class="timeline">${phases}</div></section>
@@ -210,6 +211,8 @@ function renderHero(slug, p) {
   countUp(el);
   Promise.all([loadMU(), loadCounters()]).then(() => renderHeroExtras(h, p));
   Promise.all([loadMU(), loadLanes(), loadItems()]).then(() => renderPlay(h, p));
+  vsState.enemy = null; vsState.q = "";
+  Promise.all([loadMU(), loadLanes(), loadLaneVs(), loadCounters(), loadTips()]).then(() => renderVs(h, p));
   exSide = 0;
   loadMatches().then(() => renderMatches(h, p));
 }
@@ -267,7 +270,7 @@ function renderHeroExtras(h, p) {
   if (!mu || !MU || !location.hash.startsWith(`#hero-${h.slug}`)) return;
   const rows = META.heroes.filter((o) => o.id !== h.id).map((o) => ({ o, v: edge(h.id, o.id) }));
   rows.sort((a, b) => b.v - a.v);
-  const li = ({ o, v }) => `<li><a href="${heroUrl(o)}"><img src="${esc(img(o.img))}" alt="" loading="lazy"><span><b>${esc(o.name)}</b></span><span class="v ${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}</span></a></li>`;
+  const li = ({ o, v }) => `<li><a href="${heroUrl(o)}" data-vs="${o.id}" title="How to play against ${esc(o.name)}"><img src="${esc(img(o.img))}" alt="" loading="lazy"><span><b>${esc(o.name)}</b></span><span class="v ${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}</span></a></li>`;
   mu.innerHTML = `<h2>Matchups</h2><p class="note">Win rate edge in percentage points, from ${MU.matches.toLocaleString()} ranked games.</p>
     <div class="cols2"><div><h3 class="up">Good against</h3><ul class="mlist">${rows.slice(0, 5).map(li).join("")}</ul></div>
     <div><h3 class="down">Struggles against</h3><ul class="mlist">${rows.slice(-5).reverse().map(li).join("")}</ul></div></div>
@@ -581,6 +584,144 @@ function renderPlay(h, p) {
     </div>`;
 }
 
+/* ---------- playing against a specific enemy ---------- */
+// Built from: overall matchup edge and power curves (matchups.json), lane record vs that hero (lanevs.json),
+// the hand-made counter list (counters.json) and the enemy's spells (tips.json).
+let LANEVS = null, lvLoading = null;
+const loadLaneVs = () => (lvLoading ||= fetch("data/lanevs.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => { LANEVS = d; }).catch(() => { lvLoading = null; }));
+const vsState = { enemy: null, q: "" };
+const kindOf = (c) => (!c || c.early == null || c.late == null ? null : c.late - c.early <= -0.03 ? "early" : c.late - c.early >= 0.03 ? "late" : "even");
+function laneVs(h, p, eId) {
+  const flat = LANEVS?.heroes[h.id]?.[p];
+  if (!flat) return null;
+  for (let k = 0; k < flat.length; k += 5) if (flat[k] === eId) return { m: flat[k + 1], w: flat[k + 2], l: flat[k + 3], sl: flat[k + 4] };
+  return null;
+}
+function enemySpells(e) {
+  const ids = new Set();
+  for (const q of e.pos) { const s = e.p[q]; (s.prio || []).forEach((a) => ids.add(a)); (s.skills || []).forEach((a) => a > 0 && ids.add(a)); }
+  return [...ids].filter((a) => META.abilities[a]?.img).map((a) => {
+    const t = TIPS?.abilities[a] || {};
+    const info = (t.i || []).join(" ");
+    return { id: a, name: META.abilities[a].name, img: META.abilities[a].img, pierce: /immunity: Yes/i.test(info), dmg: (info.match(/(Magical|Physical|Pure) damage/) || [])[1] || null };
+  });
+}
+function vsCurveSvg(a, b, aName, bName) {
+  const W = 420, H = 180, L = 36, R = 74, T = 12, B = 30;
+  const ks = a.pts.map((x) => x.k).filter((k) => b.pts.some((y) => y.k === k));
+  if (ks.length < 4) return "";
+  const A = ks.map((k) => a.pts.find((x) => x.k === k)), Bp = ks.map((k) => b.pts.find((x) => x.k === k));
+  const all = [...A, ...Bp].map((x) => x.wr);
+  const lo = Math.min(0.46, ...all) - 0.01, hi = Math.max(0.54, ...all) + 0.01;
+  const X = (j) => L + (j / (ks.length - 1)) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const step = hi - lo > 0.14 ? 0.05 : 0.02, ticks = [];
+  for (let k = Math.ceil(lo / step); k * step <= hi + 1e-9; k++) ticks.push(Math.round(k * step * 100) / 100);
+  const path = (pts) => pts.map((x, j) => `${j ? "L" : "M"}${X(j).toFixed(1)} ${Y(x.wr).toFixed(1)}`).join("");
+  // end labels, nudged apart when they'd overlap
+  let ya = Y(A.at(-1).wr), yb = Y(Bp.at(-1).wr);
+  if (Math.abs(ya - yb) < 14) { const mid = (ya + yb) / 2, up = ya <= yb; ya = mid + (up ? -7 : 7); yb = mid + (up ? 7 : -7); }
+  const cw = (W - L - R) / (ks.length - 1);
+  return `<svg class="curve vsc" viewBox="0 0 ${W} ${H}" role="img" aria-label="Win rate by game length: ${esc(aName)} and ${esc(bName)}">
+    ${ticks.map((v) => `<line class="${Math.abs(v - 0.5) < 1e-9 ? "mid" : "grid"}" x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="ytick" x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}">${Math.round(v * 100)}%</text>`).join("")}
+    <path class="line me" d="${path(A)}"/><path class="line foe" d="${path(Bp)}"/>
+    ${A.map((x, j) => `<circle class="dot me" cx="${X(j).toFixed(1)}" cy="${Y(x.wr).toFixed(1)}" r="4"/>`).join("")}
+    ${Bp.map((x, j) => `<circle class="dot foe" cx="${X(j).toFixed(1)}" cy="${Y(x.wr).toFixed(1)}" r="4"/>`).join("")}
+    <text class="endlab me" x="${(W - R + 8).toFixed(1)}" y="${(ya + 4).toFixed(1)}">You</text>
+    <text class="endlab foe" x="${(W - R + 8).toFixed(1)}" y="${(yb + 4).toFixed(1)}">${esc(bName.length > 9 ? bName.split(" ")[0] : bName)}</text>
+    ${ks.map((k, j) => `<text class="xtick" x="${X(j).toFixed(1)}" y="${H - 10}">${esc(A[j].label)}</text>
+      <rect class="hit" x="${(X(j) - cw / 2).toFixed(1)}" y="${T}" width="${cw.toFixed(1)}" height="${H - T - B}" data-tip="${esc(`${A[j].label} min||${aName} ${pct(A[j].wr)} · ${bName} ${pct(Bp[j].wr)}`)}"/>`).join("")}
+  </svg>`;
+}
+function renderVs(h, p) {
+  const el = $("#heroVs");
+  if (!el || !MU || !location.hash.startsWith(`#hero-${h.slug}`)) return;
+  const rows = META.heroes.filter((o) => o.id !== h.id && muIx[o.id] !== undefined).map((o) => ({ o, v: edge(h.id, o.id) })).sort((a, b) => a.v - b.v);
+  const hardest = rows.slice(0, 6), easiest = rows.slice(-6).reverse();
+  if (!vsState.enemy || !byId[vsState.enemy]) vsState.enemy = hardest[0]?.o.id;
+  const e = byId[vsState.enemy];
+  const chip = ({ o }) => `<button type="button" class="vchip" data-vs="${o.id}" aria-pressed="${o.id === vsState.enemy}"><img src="${esc(img(o.img))}" alt="" loading="lazy">${esc(o.name)}</button>`;
+  const q = vsState.q.trim().toLowerCase();
+  const found = q ? META.heroes.filter((o) => o.id !== h.id && o.name.toLowerCase().includes(q)).slice(0, 8) : [];
+  const role = POS[p - 1].name.toLowerCase(), roleKey = p <= 2 ? "core" : p === 3 ? "off" : "sup";
+  let body = "";
+  if (e) {
+    const tips = [];
+    const facts = [];
+    // overall
+    const v = edge(h.id, e.id), g = MU.g[muIx[h.id]]?.[muIx[e.id]] || 0;
+    const verdict = v >= 0.02 ? ["good", "A good matchup"] : v <= -0.02 ? ["bad", "A hard matchup"] : ["even", "An even matchup"];
+    facts.push(`<div class="vfact ${verdict[0]}"><b>${verdict[1]}</b><span>${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)} points win rate compared with what the two heroes' usual win rates predict · ${fmtN(g)} games</span></div>`);
+    // lane
+    const lv = laneVs(h, p, e.id), my = LANES?.heroes[h.id]?.[p]?.t;
+    if (lv && lv.m >= 20) {
+      const usualLost = my ? my[2] / my[0] : null, lost = lv.l / lv.m, won = lv.w / lv.m;
+      facts.push(`<div class="vfact ${lost - (usualLost ?? lost) >= 0.06 ? "bad" : won - (my ? my[1] / my[0] : won) >= 0.06 ? "good" : "even"}"><b>In lane</b><span>Won ${pct(won, 0)} · lost ${pct(lost, 0)}${lv.sl / lv.m >= 0.08 ? ` · stomped ${pct(lv.sl / lv.m, 0)}` : ""} when you meet as ${esc(role)} (${fmtN(lv.m)} lanes)${usualLost != null ? `. Your usual: lost ${pct(usualLost, 0)}` : ""}</span></div>`);
+      if (usualLost != null && lost - usualLost >= 0.06) tips.push(p >= 4 ? `${e.name} makes your lane harder than usual: keep your core safe, buy extra regen and wards, and don't trade hits you can't win.` : `Expect a harder lane than usual against ${e.name}: take safe last hits, buy extra regen, and call for a rotation early.`);
+      else if (my && won - my[1] / my[0] >= 0.06) tips.push(`You win this lane more often than usual: be aggressive early and take control of the lane against ${e.name}.`);
+    } else {
+      facts.push(`<div class="vfact none"><b>In lane</b><span>You rarely meet ${esc(e.name)} in lane as ${esc(role)}, so there's no lane record.</span></div>`);
+    }
+    // timing
+    const ca = powerCurve(h), cb = powerCurve(e), ka = kindOf(ca), kb = kindOf(cb);
+    const tWords = {
+      "late|early": `Survive ${e.name}'s early game: they win most in short games, you in long ones. Avoid early fights, defend towers and play for 40 minutes and beyond.`,
+      "even|early": `${e.name} is strongest early: don't give them early kills, and the game gets easier the longer it goes.`,
+      "early|late": `End it before ${e.name} comes online: they get stronger in long games, you're at your best early. Group up, push and take objectives.`,
+      "even|late": `${e.name} scales better than you: use the first 30 minutes to build a lead before they're online.`,
+      "early|early": `Both heroes want a short game: whoever wins the early fights usually wins. Don't fall behind in the lane.`,
+      "late|late": `Both heroes scale: the late game decides it. Farm efficiently, and don't throw the game away with risky fights.`,
+    }[`${ka}|${kb}`];
+    if (tWords) tips.push(tWords);
+    // their spells
+    const spells = enemySpells(e);
+    const dmg = { Magical: 0, Physical: 0, Pure: 0 }; spells.forEach((x) => x.dmg && dmg[x.dmg]++);
+    const pierce = spells.filter((x) => x.pierce);
+    const andList = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+    if (pierce.length) tips.push(`${andList(pierce.map((x) => x.name))} ${pierce.length > 1 ? "go" : "goes"} through Black King Bar, so Black King Bar alone won't keep you safe: position carefully${pierce.length > 1 ? " around them" : ""}.`);
+    const magic = dmg.Magical >= 2 && dmg.Magical > dmg.Physical;
+    const physical = e.roles.includes("Carry") && dmg.Magical <= 1; // a carry whose spells are mostly not magic damage
+    // items from the counter list (+ damage type)
+    const idByName = {}; for (const [id, it] of Object.entries(META.items)) idByName[it.name] = id;
+    const threats = (COUNTERS || []).filter((t) => t.heroes.includes(e.name) && t[roleKey]?.length);
+    const extra = [];
+    if (magic && !threats.some((t) => t.id === "magic")) extra.push({ label: "Mostly magic damage", items: { core: ["Black King Bar", "Eternal Shroud"], off: ["Pipe of Insight", "Eternal Shroud"], sup: ["Glimmer Cape", "Pipe of Insight"] }[roleKey], why: `${dmg.Magical} of ${e.name}'s spells deal magic damage.` });
+    if (physical && !threats.some((t) => t.id === "physical")) extra.push({ label: "Right-click damage", items: { core: ["Butterfly", "Assault Cuirass"], off: ["Blade Mail", "Shiva's Guard"], sup: ["Ghost Scepter", "Force Staff"] }[roleKey], why: `${e.name} is a carry that mostly hits with attacks: armor, evasion or Ghost Scepter blunt it.` });
+    const itemRows = [...threats.map((t) => ({ label: t.label, items: t[roleKey], why: t[roleKey + "Why"] || t.why })), ...extra]
+      .map((x) => ({ ...x, items: x.items.filter((n) => idByName[n]).slice(0, 3) })).filter((x) => x.items.length);
+    if (itemRows[0]) tips.push(`Buy ${itemRows[0].items.slice(0, 2).join(" or ")} against ${e.name} (${itemRows[0].label.toLowerCase()}).`);
+    body = `
+      <div class="vhead"><img src="${esc(img(e.img))}" alt=""><div><h3>${esc(h.name)} vs ${esc(e.name)}</h3><p class="note">You as ${esc(role)} · <a href="${heroUrl(e)}">${esc(e.name)}'s page →</a></p></div></div>
+      <div class="vfacts">${facts.join("")}</div>
+      ${tips.length ? `<ol class="plan">${tips.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}
+      <div class="vgrid">
+        <div class="pcard"><h3>Who's stronger when</h3>${ca && cb ? vsCurveSvg(ca, cb, h.name, e.name) + `<p class="note">Win rate by game length, minutes, all roles. Hover for exact numbers.</p>` : `<p class="note">Not enough games to compare.</p>`}</div>
+        <div class="pcard"><h3>${esc(e.name)}'s spells</h3>${spells.length ? `<ul class="vspells">${spells.map((x) => `<li class="abchip" data-abil="${esc(x.id)}" data-tip="${esc(x.name)}||"><img src="${esc(img(x.img))}" alt=""><span><b>${esc(x.name)}</b><small>${[x.dmg ? `${x.dmg} damage` : "", x.pierce ? "goes through BKB" : ""].filter(Boolean).join(" · ") || "&nbsp;"}</small></span></li>`).join("")}</ul><p class="note">Hover or tap a spell for its full description.</p>` : `<p class="note">No spell data.</p>`}</div>
+        <div class="pcard"><h3>What to buy as ${esc(role)}</h3>${itemRows.length ? `<ul class="threats">${itemRows.map((x) => `<li class="threat"><div class="icons">${x.items.map((n) => itemIcon(idByName[n])).join("")}</div><div><b>${esc(x.label)}</b><small>${esc(x.why)}</small></div></li>`).join("")}</ul>` : `<p class="note">${esc(e.name)} doesn't need special items: stick to your normal build.</p>`}</div>
+      </div>`;
+  }
+  el.innerHTML = `<h2>Playing against…</h2>
+    <p class="note">Pick an enemy hero to see how ${esc(h.name)} does against them and how to play it.</p>
+    <div class="vpick">
+      <div class="vrow"><span class="down">Hardest</span>${hardest.map(chip).join("")}</div>
+      <div class="vrow"><span class="up">Easiest</span>${easiest.map(chip).join("")}</div>
+      <div class="vrow"><label class="filter"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="vsSearch" type="search" placeholder="Any other hero…" aria-label="Find an enemy hero" value="${esc(vsState.q)}"></label>${found.map((o) => chip({ o })).join("")}</div>
+    </div>
+    ${body}`;
+  const inp = $("#vsSearch");
+  inp.oninput = () => { vsState.q = inp.value; renderVs(h, p); const n = $("#vsSearch"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+  inp.onkeydown = (ev) => { if (ev.key === "Enter" && found[0]) { vsState.enemy = found[0].id; vsState.q = ""; renderVs(h, p); } };
+  el.onclick = (ev) => { const b = ev.target.closest(".vchip[data-vs]"); if (b) { vsState.enemy = Number(b.dataset.vs); vsState.q = ""; renderVs(h, p); } };
+}
+// clicking a hero in the Matchups lists opens it in "Playing against"
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest("#heroMU a[data-vs]");
+  if (!a || ev.metaKey || ev.ctrlKey) return;
+  ev.preventDefault();
+  vsState.enemy = Number(a.dataset.vs); vsState.q = "";
+  const m = location.hash.match(/^#hero-(.+?)(?:-pos([1-5]))?$/); const h = m && bySlug[m[1]];
+  if (h) { const p = h.pos.includes(Number(m[2])) ? Number(m[2]) : mainPos(h); renderVs(h, p); $("#heroVs").scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" }); }
+});
+
 /* ---------- best items ---------- */
 // best: [itemId, % of games bought, average minute, games, wins, typical (median) minute, games on time, wins on time, expected wins]
 // expected wins = what the hero's other items finished at the same minutes win; the gain is wins above that, per game.
@@ -673,7 +814,7 @@ $("#itemsBody").addEventListener("click", (e) => {
 // Item and ability descriptions (data/tips.json) load on the first hover.
 let TIPS = null, tipsLoading = null, tipTarget = null;
 function loadTips() {
-  tipsLoading ||= fetch("data/tips.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  return tipsLoading ||= fetch("data/tips.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then((d) => { TIPS = d; if (tipTarget && !$("#tip").hidden) fillTip(tipTarget); })
     .catch(() => { tipsLoading = null; });
 }

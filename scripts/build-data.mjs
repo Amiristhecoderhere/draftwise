@@ -254,7 +254,9 @@ for (const h of heroStats) {
 
 // ---------- dictionaries ----------
 const counters = JSON.parse(await readFile(new URL("../data/counters.json", import.meta.url), "utf8"));
-const counterNames = new Set(counters.threats.flatMap((t) => [...t.core, ...t.off, ...t.sup]));
+// counter items, plus the ones the "Playing against" section suggests by damage type
+const counterNames = new Set([...counters.threats.flatMap((t) => [...t.core, ...t.off, ...t.sup]),
+  "Black King Bar", "Eternal Shroud", "Pipe of Insight", "Glimmer Cape", "Butterfly", "Assault Cuirass", "Blade Mail", "Shiva's Guard", "Ghost Scepter", "Force Staff"]);
 for (const it of Object.values(itemById)) if (counterNames.has(it.dname)) usedItems.add(it.id);
 const items = {};
 for (const id of usedItems) {

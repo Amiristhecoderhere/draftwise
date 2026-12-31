@@ -468,3 +468,35 @@ kbd{font:600 12px "Chakra Petch",sans-serif;padding:2px 7px;border-radius:6px;bo
 .rush small b{color:var(--win)}
 @media (max-width:1100px){.playgrid{grid-template-columns:1fr 1fr}.playgrid .pcard:last-child{grid-column:1/-1}}
 @media (max-width:700px){.playgrid{grid-template-columns:1fr}.pcard .cols2{grid-template-columns:1fr}}
+/* ---------- playing against ---------- */
+.versus{margin-bottom:18px}
+.vpick{display:grid;gap:8px;margin:12px 0 16px}
+.vrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.vrow>span{width:64px;font-size:12.5px;font-weight:700}
+.vrow .filter{min-height:38px;flex:0 1 240px}
+.vchip{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:3px 10px 3px 3px;border-radius:10px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font:600 13px Inter,sans-serif;cursor:pointer;transition:border-color .2s,background .2s}
+.vchip img{width:44px;height:25px;border-radius:6px;object-fit:cover}
+.vchip:hover{border-color:var(--a2)}
+.vchip[aria-pressed=true]{background:var(--grad);border-color:transparent;color:#1a0d06}
+.vhead{display:flex;gap:14px;align-items:center;margin:4px 0 12px}
+.vhead img{width:112px;aspect-ratio:16/9;border-radius:10px;object-fit:cover;border:1px solid var(--line2)}
+.vhead h3{margin:0 0 4px;font:700 22px "Chakra Petch",sans-serif}
+.vhead .note{margin:0}
+.vfacts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.vfact{padding:10px 12px;border-radius:12px;border:1px solid var(--line);border-left:4px solid var(--dim);background:rgba(255,255,255,.02)}
+.vfact b{display:block;font:600 15px "Chakra Petch",sans-serif}
+.vfact span{font-size:13px;color:var(--mute)}
+.vfact.good{border-left-color:var(--win)}.vfact.good b{color:var(--win)}
+.vfact.bad{border-left-color:var(--loss)}.vfact.bad b{color:var(--loss)}
+.vfact.even b{color:var(--ink)}
+.vgrid{display:grid;grid-template-columns:1.1fr 0.9fr 1fr;gap:14px}
+.vsc .line.me{stroke:#e0820a}.vsc .dot.me{fill:#e0820a}
+.vsc .line.foe{stroke:#4c8df6}.vsc .dot.foe{fill:#4c8df6}
+.vsc .endlab{font:600 12px Inter,sans-serif;fill:var(--ink)}
+.vspells{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:8px}
+.vspells li{display:flex;gap:10px;align-items:center}
+.vspells img{width:34px;height:34px;border-radius:7px;flex:none}
+.vspells b{font-weight:600;font-size:14px}
+.vspells small{display:block;color:var(--mute);font-size:12px}
+@media (max-width:1100px){.vgrid{grid-template-columns:1fr 1fr}.vgrid .pcard:first-child{grid-column:1/-1}}
+@media (max-width:700px){.pcard .threat{grid-template-columns:1fr}.vgrid,.vfacts{grid-template-columns:1fr}.vgrid .pcard:first-child{grid-column:auto}.vrow>span{width:100%}}

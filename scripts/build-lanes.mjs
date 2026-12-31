@@ -1,6 +1,7 @@
 // Builds data/lanes.json: how each hero's lane goes against each enemy hero, per role (STRATZ lane outcomes:
 // won, drawn or lost the lane, and stomps). Keeps each hero-role's overall lane record and its easiest and
-// hardest lane opponents. Needs STRATZ_TOKEN and data/meta.json. Run: STRATZ_TOKEN=... node scripts/build-lanes.mjs
+// hardest lane opponents in data/lanes.json, and the record against every enemy in data/lanevs.json (for the
+// "Playing against" section). Needs STRATZ_TOKEN and data/meta.json. Run: STRATZ_TOKEN=... node scripts/build-lanes.mjs
 import { writeFile, readFile } from "node:fs/promises";
 
 const STRATZ = "https://api.stratz.com/graphql";
@@ -27,7 +28,7 @@ async function gql(query) {
 }
 
 const meta = JSON.parse(await readFile(new URL("../data/meta.json", import.meta.url), "utf8"));
-const heroes = {};
+const heroes = {}, vs = {};
 let n = 0, skipped = 0;
 for (const h of meta.heroes) {
   n++;
@@ -47,10 +48,13 @@ for (const h of meta.heroes) {
     const easy = scored.filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, KEEP).map(row);
     const hard = scored.filter((x) => x.s < 0).sort((a, b) => a.s - b.s).slice(0, KEEP).map(row);
     (heroes[h.id] ||= {})[p] = { t, easy, hard };
+    // every enemy met in lane at least 20 times, flat: enemyId, games, won, lost, stomped
+    (vs[h.id] ||= {})[p] = rows.filter((r) => r.matchCount >= 20).flatMap((r) => [r.heroId2, r.matchCount, r.winCount, r.lossCount, r.stompLossCount || 0]);
   }
   process.stdout.write(`\r${n}/${meta.heroes.length} heroes`);
   await sleep(300);
 }
 if (Object.keys(heroes).length < 50) throw new Error(`Only ${Object.keys(heroes).length} heroes had lane data; not overwriting data/lanes.json`);
 await writeFile(new URL("../data/lanes.json", import.meta.url), JSON.stringify({ generated: new Date().toISOString(), heroes }));
+await writeFile(new URL("../data/lanevs.json", import.meta.url), JSON.stringify({ generated: new Date().toISOString(), heroes: vs }));
 console.log(`\nWrote data/lanes.json: ${Object.keys(heroes).length} heroes${skipped ? `, ${skipped} skipped` : ""}`);
